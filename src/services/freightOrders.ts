@@ -59,6 +59,7 @@ export interface FreightOrder {
   notes: string;
   status: OrderStatus;
   created_at: string;
+  order_offers?: { status: string }[];
 }
 
 export interface NewOrderInput {
@@ -108,11 +109,115 @@ export async function createOrder(input: NewOrderInput): Promise<{ ok: boolean; 
 
 export async function listMyOrders(userId: string): Promise<FreightOrder[]> {
   try {
-    const res = await api(`/rest/v1/freight_orders?shipper_id=eq.${userId}&select=*&order=created_at.desc`);
+    // Kèm trạng thái các báo giá để đếm số xe muốn nhận (RLS cho chủ hàng đọc báo giá trên đơn của mình)
+    const res = await api(
+      `/rest/v1/freight_orders?shipper_id=eq.${userId}&select=*,order_offers(status)&order=created_at.desc`
+    );
     return res.ok ? await res.json() : [];
   } catch {
     return [];
   }
+}
+
+// ---- Bước 2: chủ xe báo giá, chủ hàng chọn xe (supabase/freight_offers.sql) ----
+
+export type OfferStatus = 'PENDING' | 'SELECTED' | 'DECLINED' | 'WITHDRAWN';
+
+export const OFFER_STATUS: Record<OfferStatus, { label: string; cls: string }> = {
+  PENDING: { label: 'Chờ chủ hàng chọn', cls: 'bg-amber-100 text-amber-800' },
+  SELECTED: { label: 'Chủ hàng đã chọn bạn', cls: 'bg-emerald-100 text-emerald-800' },
+  DECLINED: { label: 'Chủ hàng chọn xe khác', cls: 'bg-slate-200 text-slate-600' },
+  WITHDRAWN: { label: 'Đã rút', cls: 'bg-slate-200 text-slate-600' },
+};
+
+// Đơn đang mở, phần chủ xe được thấy (không có tên, SĐT, địa chỉ chi tiết)
+export interface OpenOrder {
+  id: string;
+  code: string;
+  cargo_category: CargoCategory;
+  cargo_description: string;
+  weight_kg: number | null;
+  fragile: boolean;
+  needs_loading: boolean;
+  vehicle_class: string;
+  pickup_area: string;
+  dropoff_area: string;
+  distance_km: number | null;
+  pickup_at: string;
+  deliver_by: string | null;
+  price: number;
+  price_negotiable: boolean;
+  notes: string;
+  created_at: string;
+  offer_count: number;
+  my_offer_id: string | null;
+  my_offer_price: number | null;
+  my_offer_status: OfferStatus | null;
+}
+
+export interface MyOffer {
+  offer_id: string;
+  offer_price: number;
+  offer_note: string;
+  offer_status: OfferStatus;
+  offer_updated_at: string;
+  order_id: string;
+  code: string;
+  cargo_category: CargoCategory;
+  cargo_description: string;
+  vehicle_class: string;
+  pickup_area: string;
+  dropoff_area: string;
+  distance_km: number | null;
+  pickup_at: string;
+  order_price: number;
+  order_status: OrderStatus;
+}
+
+// Xe muốn nhận đơn, phần chủ hàng được thấy trước khi chốt (chưa có SĐT)
+export interface OrderOffer {
+  offer_id: string;
+  price: number;
+  note: string;
+  status: OfferStatus;
+  created_at: string;
+  carrier_name: string;
+  company: string;
+  vehicle_info: string;
+  vehicle_year: number | null;
+  vehicle_color: string;
+  vehicle_images: string[];
+  service_area: string;
+}
+
+// Tỉnh/thành: phần cuối của khu vực ("Xã Tà Lài, Thành phố Đồng Nai" -> "Thành phố Đồng Nai")
+export const provinceOf = (area: string) => area.split(',').map((s) => s.trim()).filter(Boolean).pop() || '';
+
+export async function listOpenOrders(): Promise<{ ok: boolean; data: OpenOrder[]; error?: string }> {
+  const r = await rpc<OpenOrder[]>('list_open_orders', {});
+  return { ok: r.ok, data: r.data || [], error: r.error };
+}
+
+export async function makeOffer(orderId: string, price: number | null, note: string) {
+  return rpc('make_offer', { p_order_id: orderId, p_price: price, p_note: note });
+}
+
+export async function withdrawOffer(offerId: string) {
+  return rpc('withdraw_offer', { p_offer_id: offerId });
+}
+
+export async function listMyOffers(): Promise<MyOffer[]> {
+  const r = await rpc<MyOffer[]>('list_my_offers', {});
+  return r.data || [];
+}
+
+export async function listOrderOffers(orderId: string): Promise<{ ok: boolean; data: OrderOffer[]; error?: string }> {
+  const r = await rpc<OrderOffer[]>('list_order_offers', { p_order_id: orderId });
+  return { ok: r.ok, data: r.data || [], error: r.error };
+}
+
+export async function selectOffer(offerId: string) {
+  return rpc('select_offer', { p_offer_id: offerId });
 }
 
 export async function cancelOrder(id: string): Promise<{ ok: boolean; error?: string }> {

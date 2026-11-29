@@ -15,6 +15,7 @@ import {
   uploadCarrierImage,
 } from '../services/marketplaceAuth';
 import { ShipperOrders } from './ShipperOrders';
+import { CarrierBoard } from './CarrierBoard';
 
 const inputCls =
   'w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none';
@@ -257,10 +258,7 @@ export const MarketplaceAccountPage: React.FC = () => {
             <span>Hồ sơ chủ xe đang chờ duyệt. Chúng tôi sẽ liên hệ qua số điện thoại bạn đã khai.</span>
           </div>
         ) : (
-          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>Hồ sơ chủ xe đã được duyệt. Tính năng nhận đơn sẽ có ở bước tiếp theo.</span>
-          </div>
+          <CarrierBoard />
         )}
       </div>
     </Shell>
