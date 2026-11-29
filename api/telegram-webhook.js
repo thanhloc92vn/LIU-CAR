@@ -1,6 +1,15 @@
 // Webhook nhận tin từ Telegram. Token, Chat ID và mã bí mật chỉ nằm trong biến môi trường của Vercel:
 //   TELEGRAM_BOT_TOKEN, TELEGRAM_DISPATCH_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, SUPABASE_SERVICE_KEY
-import { getLinkByChat, getLinkByDriver, hasServiceKey, loadState, saveLink, sendMessage } from './_shared.js';
+import {
+  getLinkByChat,
+  getLinkByDriver,
+  hasServiceKey,
+  headers,
+  loadState,
+  saveLink,
+  sendMessage,
+  supabaseUrl,
+} from './_shared.js';
 
 // Chống dò mã liên kết: mỗi tài khoản Telegram được thử sai tối đa 5 lần trong 10 phút (theo từng máy chủ đang chạy)
 const failures = new Map();
@@ -23,8 +32,41 @@ function recordFail(chatId) {
   else entry.count += 1;
 }
 
+// Chủ hàng / chủ xe của sàn bấm nút trên trang tài khoản -> /start m_<mã> (mã 1 lần, hạn 15 phút, xem
+// api/marketplace-telegram.js). Lưu chat_id vào hồ sơ để gửi thông báo đơn hàng.
+async function handleMarketplaceLink(token, msg, chatId, code) {
+  const reply = (text) => sendMessage(token, chatId, text, msg.message_id);
+  if (msg.chat.type !== 'private') return reply('Hãy nhắn riêng cho bot để bật thông báo.');
+  if (!hasServiceKey()) return reply('Bot chưa được cấp quyền lưu liên kết. Vui lòng báo hotline.');
+  if (tooManyFails(chatId)) return reply('Bạn thử quá nhiều lần. Vui lòng thử lại sau 10 phút.');
+
+  const r = await fetch(
+    `${supabaseUrl()}/rest/v1/profiles?telegram_link_code=eq.${encodeURIComponent(code)}&telegram_link_expires=gt.${new Date().toISOString()}`,
+    {
+      method: 'PATCH',
+      headers: headers({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+      body: JSON.stringify({ telegram_chat_id: Number(chatId), telegram_link_code: null, telegram_link_expires: null }),
+    }
+  );
+  const p = r.ok ? (await r.json())?.[0] : null;
+  if (!p) {
+    recordFail(chatId);
+    return reply('Liên kết đã hết hạn hoặc đã dùng. Vào trang tài khoản trên thuexenha.com và bấm lại "Nhận thông báo qua Telegram".');
+  }
+  return reply(
+    `Đã bật thông báo cho ${p.full_name} (${p.kind === 'CARRIER' ? 'chủ xe' : 'chủ hàng'}).\n` +
+      (p.kind === 'CARRIER'
+        ? 'Bạn sẽ nhận tin khi chủ hàng chọn xe của bạn.'
+        : 'Bạn sẽ nhận tin khi có xe muốn nhận đơn của bạn.') +
+      '\nMuốn tắt: vào trang tài khoản và bấm "Tắt thông báo".'
+  );
+}
+
 async function handleLink(token, msg, chatId) {
   const reply = (text) => sendMessage(token, chatId, text, msg.message_id);
+
+  const mkt = msg.text.split(/\s+/)[1]?.match(/^m_([A-Za-z0-9]{16,40})$/);
+  if (mkt) return handleMarketplaceLink(token, msg, chatId, mkt[1]);
 
   if (msg.chat.type !== 'private') {
     return reply('Để liên kết tài khoản tài xế, hãy nhắn riêng cho bot (không nhắn trong nhóm).');

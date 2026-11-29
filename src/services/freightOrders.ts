@@ -198,8 +198,22 @@ export async function listOpenOrders(): Promise<{ ok: boolean; data: OpenOrder[]
   return { ok: r.ok, data: r.data || [], error: r.error };
 }
 
+// Báo Telegram cho bên kia nếu họ đã bật (lỗi thì bỏ qua, không chặn thao tác chính)
+const notifyTelegram = (body: object) =>
+  authHeaders()
+    .then((h) =>
+      fetch('/api/marketplace-telegram', {
+        method: 'POST',
+        headers: { ...h, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    )
+    .catch(() => {});
+
 export async function makeOffer(orderId: string, price: number | null, note: string) {
-  return rpc('make_offer', { p_order_id: orderId, p_price: price, p_note: note });
+  const r = await rpc('make_offer', { p_order_id: orderId, p_price: price, p_note: note });
+  if (r.ok) notifyTelegram({ action: 'offer', orderId });
+  return r;
 }
 
 export async function withdrawOffer(offerId: string) {
@@ -217,7 +231,9 @@ export async function listOrderOffers(orderId: string): Promise<{ ok: boolean; d
 }
 
 export async function selectOffer(offerId: string) {
-  return rpc('select_offer', { p_offer_id: offerId });
+  const r = await rpc('select_offer', { p_offer_id: offerId });
+  if (r.ok) notifyTelegram({ action: 'selected', offerId });
+  return r;
 }
 
 export async function cancelOrder(id: string): Promise<{ ok: boolean; error?: string }> {

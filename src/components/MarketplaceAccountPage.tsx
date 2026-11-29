@@ -16,6 +16,7 @@ import {
 } from '../services/marketplaceAuth';
 import { ShipperOrders } from './ShipperOrders';
 import { CarrierBoard } from './CarrierBoard';
+import { TelegramNotifyCard } from './TelegramNotifyCard';
 
 const inputCls =
   'w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none';
@@ -250,6 +251,7 @@ export const MarketplaceAccountPage: React.FC = () => {
                 } · ${profile.service_area}`}
           </div>
         </div>
+        <TelegramNotifyCard profile={profile} onChanged={loadProfile} />
         {profile.kind === 'SHIPPER' ? (
           <ShipperOrders userId={profile.user_id} />
         ) : profile.status === 'PENDING' ? (

@@ -27,6 +27,7 @@ export interface Profile {
   vehicle_year: number | null;
   vehicle_color: string;
   vehicle_images: string[];
+  telegram_chat_id: number | null;
   status: ProfileStatus;
   review_note: string;
   created_at: string;
@@ -160,6 +161,23 @@ async function myUserId(): Promise<string | null> {
     return res.ok ? (await res.json())?.id || null : null;
   } catch {
     return null;
+  }
+}
+
+// Thông báo Telegram tùy chọn (api/marketplace-telegram.js). 'link' trả về đường dẫn mở bot.
+export async function marketplaceTelegram(
+  body: { action: 'link' } | { action: 'unlink' } | { action: 'offer'; orderId: string } | { action: 'selected'; offerId: string }
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/marketplace-telegram', {
+      method: 'POST',
+      headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+    return res.ok ? { ok: true, url: data?.url } : { ok: false, error: data?.error || `Lỗi ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Lỗi kết nối' };
   }
 }
 

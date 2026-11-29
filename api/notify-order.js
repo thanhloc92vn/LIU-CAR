@@ -33,7 +33,8 @@ export default async function handler(req, res) {
     if (await limited(`ordernotify:${user.id}`, 10, 60 * 60)) return res.status(429).json({ error: 'too_many' });
 
     const r = await fetch(
-      `${supabaseUrl()}/rest/v1/freight_orders?id=eq.${id}&shipper_id=eq.${user.id}&select=*,profiles(full_name,phone)`,
+      // freight_orders có 2 khóa tới profiles (shipper_id, carrier_id): ghi rõ lấy hồ sơ chủ hàng
+      `${supabaseUrl()}/rest/v1/freight_orders?id=eq.${id}&shipper_id=eq.${user.id}&select=*,shipper:profiles!shipper_id(full_name,phone)`,
       { headers: headers() }
     );
     const o = r.ok ? (await r.json())?.[0] : null;
@@ -51,7 +52,7 @@ export default async function handler(req, res) {
       ...(o.distance_km ? [`Quãng đường: ~${Math.round(o.distance_km)} km`] : []),
       `Lấy hàng: ${vnTime(o.pickup_at)}${o.deliver_by ? ` · Giao trước: ${vnTime(o.deliver_by)}` : ''}`,
       `Giá chủ hàng đặt: ${money(o.price)}${o.price_negotiable ? ' (cho trả giá)' : ''}`,
-      `Chủ hàng: ${o.profiles?.full_name || ''} (${o.profiles?.phone || ''})`,
+      `Chủ hàng: ${o.shipper?.full_name || ''} (${o.shipper?.phone || ''})`,
       ...(o.notes ? [`Ghi chú: ${o.notes}`] : []),
     ].join('\n');
 
