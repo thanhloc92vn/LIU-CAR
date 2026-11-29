@@ -13,7 +13,15 @@
     <title>Thuê xe nhà — Quản lý đặt lịch xe tự lái, tài xế & đối soát chi phí</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&subset=vietnamese&display=swap" rel="stylesheet">
+    <!-- Font tải không chặn hiển thị trang -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&subset=vietnamese&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <script>
+      // Trang khách: gọi danh sách xe ngay, song song với lúc tải code (PublicCustomerBookingPortal dùng lại)
+      if (!/^\/(admin|quan-tri|login|dieu-khoan)/i.test(location.pathname) && !/admin|quan-tri/i.test(location.hash)) {
+        window.__catalog = fetch('/api/public-catalog').then(function (r) { return r.ok ? r.json() : Promise.reject(); });
+        window.__catalog.catch(function () {});
+      }
+    </script>
   </head>
   <body class="antialiased selection:bg-blue-600 selection:text-white">
     <div id="root"></div>

@@ -43,8 +43,10 @@ import TimeSelect24h from './TimeSelect24h';
 
 // three.js nặng: tách chunk riêng để trang khách hiện ra trước
 const CarShowcase3D = lazy(() => import('./CarShowcase3D'));
-// Thư viện bản đồ cũng nặng: chỉ tải khi khách đã chọn đủ điểm đón và điểm đến
-const RouteMap = lazy(() => import('./RouteMap'));
+// Thư viện bản đồ cũng nặng: tách chunk riêng, tải sẵn ngay khi khách bắt đầu gõ địa chỉ
+const loadRouteMap = () => import('./RouteMap');
+const RouteMap = lazy(loadRouteMap);
+const HAS_MAP = !!(import.meta as any).env?.VITE_VIETMAP_TILE_KEY;
 
 // Phí giao xe tự lái tận nơi; máy chủ đặt cùng con số (DELIVERY_FEE trong api/public-booking.js)
 const DELIVERY_FEE = 100000;
@@ -70,19 +72,40 @@ const SEAT_OPTIONS: ('ALL' | SeatCategory)[] = [
   '16 chỗ',
 ];
 
+const CATALOG_CACHE_KEY = 'LIUCAR_PUBLIC_CATALOG';
+
 // Trang khách không đọc DB trực tiếp: dữ liệu công khai và đặt lịch đi qua máy chủ (api/public-*.js)
 export const PublicCustomerBookingPortal: React.FC = () => {
   const [catalog, setCatalog] = useState<{
     tenant: TenantConfig;
     vehicles: Vehicle[];
     highwayPresets: HighwayPreset[];
-  } | null>(null);
+  } | null>(() => {
+    // Lần sau vào trang: hiện ngay danh sách xe đã lưu, rồi cập nhật bản mới từ máy chủ
+    try {
+      const cached = localStorage.getItem(CATALOG_CACHE_KEY);
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
   const [catalogError, setCatalogError] = useState(false);
 
   useEffect(() => {
-    fetch('/api/public-catalog')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setCatalog)
+    // index.html đã gọi sẵn API này song song lúc tải code (window.__catalog); không có thì tự gọi
+    const w = window as unknown as { __catalog?: Promise<unknown> };
+    const req =
+      w.__catalog || fetch('/api/public-catalog').then((r) => (r.ok ? r.json() : Promise.reject()));
+    delete w.__catalog;
+    req
+      .then((data) => {
+        setCatalog(data as typeof catalog);
+        try {
+          localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(data));
+        } catch {
+          /* bộ nhớ trình duyệt đầy hoặc bị chặn: bỏ qua */
+        }
+      })
       .catch(() => setCatalogError(true));
   }, []);
 
@@ -136,6 +159,12 @@ export const PublicCustomerBookingPortal: React.FC = () => {
   const roundTrip = serviceType === 'WITH_DRIVER' && isRoundTrip;
   // Xe khách chọn trong danh sách hiện ra sau khi có lộ trình (kiểu app gọi xe)
   const [plannerVehicleId, setPlannerVehicleId] = useState<string | null>(null);
+
+  // Khách bắt đầu gõ địa chỉ: tải sẵn thư viện bản đồ để lúc có tuyến là vẽ được ngay
+  const startedTypingPlace = !!(pickupLocation || dropoffLocation);
+  useEffect(() => {
+    if (startedTypingPlace) loadRouteMap();
+  }, [startedTypingPlace]);
 
   // Khách chọn cả điểm đón lẫn điểm đến từ gợi ý địa chỉ thì hiện quãng đường ước tính
   useEffect(() => {
@@ -519,17 +548,18 @@ export const PublicCustomerBookingPortal: React.FC = () => {
               </div>
             </div>
             {locateError && <p className="text-xs text-amber-700">{locateError}</p>}
-            {routeInfo && (
-              <>
-                <div className="relative">
-                  {routeInfo.line && routeInfo.line.length > 1 && (
-                    <Suspense fallback={<div className="h-52 w-full rounded-xl bg-slate-100 animate-pulse" />}>
-                      <RouteMap line={routeInfo.line} bbox={routeInfo.bbox} />
-                    </Suspense>
-                  )}
+            {/* Bản đồ hiện ngay khi khách chọn một địa điểm (tải sẵn nền), có tuyến thì vẽ đường chạy dần */}
+            {(pickupPlaceId || dropoffPlaceId || routeInfo) && (
+              <div className="relative">
+                {HAS_MAP && (
+                  <Suspense fallback={<div className="h-52 w-full rounded-xl bg-slate-100 animate-pulse" />}>
+                    <RouteMap line={routeInfo?.line} bbox={routeInfo?.bbox} />
+                  </Suspense>
+                )}
+                {routeInfo ? (
                   <div
                     className={`${
-                      routeInfo.line && routeInfo.line.length > 1 ? 'absolute left-2 top-2 shadow-sm' : ''
+                      HAS_MAP ? 'absolute left-2 top-2 shadow-sm' : ''
                     } inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-800`}
                   >
                     <Clock className="w-3.5 h-3.5 text-blue-600" />
@@ -538,7 +568,23 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                       : `${routeInfo.minutes}'`}{' '}
                     · {routeInfo.km} km
                   </div>
-                </div>
+                ) : (
+                  pickupPlaceId &&
+                  dropoffPlaceId && (
+                    <div
+                      className={`${
+                        HAS_MAP ? 'absolute left-2 top-2 shadow-sm' : ''
+                      } inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600`}
+                    >
+                      <span className="w-3 h-3 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                      Đang tìm đường...
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+            {routeInfo && (
+              <>
 
                 {/* Danh sách xe như app gọi xe: tự lái hiện giá/ngày, có tài xế tính theo cước nên mời gọi hotline */}
                 <div className="divide-y divide-slate-100 -mx-1">
@@ -824,15 +870,15 @@ export const PublicCustomerBookingPortal: React.FC = () => {
       {selectedVehicle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-md p-3 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="bg-white text-slate-900 border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold">
-                  Đặt Lịch Xe: [{selectedVehicle.seatCategory}] {selectedVehicle.brand}{' '}
-                  {selectedVehicle.model}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {selectedVehicle.plateNumber && `Biển số: ${selectedVehicle.plateNumber} • `}Xác nhận lịch tự động qua Zalo / SĐT
-                </p>
+            <div className="bg-white text-slate-900 border-b border-slate-200 px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold">Đặt Lịch Xe</h3>
+                {(createdBooking || vehicles.length <= 1) && (
+                  <p className="mt-1 text-xs text-slate-600 truncate">
+                    {selectedVehicle.plateNumber && `${selectedVehicle.plateNumber} · `}
+                    {selectedVehicle.brand} {selectedVehicle.model} ({selectedVehicle.seatCategory})
+                  </p>
+                )}
                 {!createdBooking && vehicles.length > 1 && (
                   <select
                     value={selectedVehicle.id}
@@ -847,8 +893,8 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                       .filter((v) => isTruckClass(v.seatCategory) === isTruckClass(selectedVehicle.seatCategory))
                       .map((v) => (
                       <option key={v.id} value={v.id}>
-                        [{v.seatCategory}] {v.brand} {v.model}
-                        {v.plateNumber && ` · ${v.plateNumber}`}
+                        {v.plateNumber && `${v.plateNumber} · `}
+                        {v.brand} {v.model} ({v.seatCategory})
                       </option>
                     ))}
                   </select>
@@ -1114,7 +1160,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                   </div>
                 )}
 
-                <div className={`grid gap-2.5 ${serviceType === 'SELF_DRIVE' || roundTrip ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+                <div className={`grid gap-2.5 [&>div]:min-w-0 ${serviceType === 'SELF_DRIVE' || roundTrip ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
                       {serviceType === 'SELF_DRIVE' ? 'Ngày nhận xe *' : isTruckMode ? 'Ngày lấy hàng *' : 'Ngày khởi hành *'}
@@ -1127,7 +1173,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                         setTripDate(e.target.value);
                         if (tripEndDate < e.target.value) setTripEndDate(e.target.value);
                       }}
-                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2"
+                      className="block w-full min-w-0 h-10 appearance-none rounded-xl border border-slate-300 bg-white px-2.5 text-left"
                       required
                     />
                   </div>
@@ -1139,7 +1185,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                       value={departureTime}
                       onChange={setDepartureTime}
                       required
-                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                      className="block w-full min-w-0 h-10 rounded-xl border border-slate-300 px-2.5 bg-white"
                     />
                   </div>
                   {(serviceType === 'SELF_DRIVE' || roundTrip) && (
@@ -1152,7 +1198,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                         value={tripEndDate}
                         min={tripDate}
                         onChange={(e) => setTripEndDate(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2"
+                        className="block w-full min-w-0 h-10 appearance-none rounded-xl border border-slate-300 bg-white px-2.5 text-left"
                         required
                       />
                     </div>
@@ -1165,7 +1211,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                       value={returnTime}
                       onChange={setReturnTime}
                       required
-                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                      className="block w-full min-w-0 h-10 rounded-xl border border-slate-300 px-2.5 bg-white"
                     />
                   </div>
                 </div>

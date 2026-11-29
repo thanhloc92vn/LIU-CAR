@@ -49,6 +49,7 @@ import {
 } from './services/supabaseClient';
 import { calculateTripFinancials, formatVND } from './utils/calculations';
 import { monthRangeLocal, todayLocal } from './utils/date';
+import { isAdminUrl } from './utils/route';
 import { buildBotDispatchMessage } from './utils/aiBotEngine';
 import { ownsVehicle } from './utils/party';
 import { busyDriverIds, driverUnavailableReason, isDispatched, vehicleFitsTrip } from './utils/dispatch';
@@ -136,18 +137,7 @@ function TripStatusSteps({ status }: { status: Trip['status'] }) {
   );
 }
 
-function checkIsAdminUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  const path = window.location.pathname.toLowerCase();
-  const hash = window.location.hash.toLowerCase();
-  return (
-    path.startsWith('/admin') ||
-    path.startsWith('/quan-tri') ||
-    path.startsWith('/login') ||
-    hash.includes('admin') ||
-    hash.includes('quan-tri')
-  );
-}
+const checkIsAdminUrl = isAdminUrl;
 
 export function App() {
   const confirm = useConfirm();
