@@ -1,3 +1,8 @@
+// Trang đăng ký / tài khoản chủ hàng và chủ xe: /dang-ky
+export function isMarketplaceUrl(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/dang-ky');
+}
+
 // Đường dẫn trang quản trị: /admin, /quan-tri, /login (hoặc #admin, #quan-tri)
 export function isAdminUrl(): boolean {
   if (typeof window === 'undefined') return false;

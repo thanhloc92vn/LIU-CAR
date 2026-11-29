@@ -50,6 +50,7 @@ import {
 import { calculateTripFinancials, formatVND } from './utils/calculations';
 import { monthRangeLocal, todayLocal } from './utils/date';
 import { isAdminUrl } from './utils/route';
+import { countPendingCarriers } from './services/marketplaceAuth';
 import { buildBotDispatchMessage } from './utils/aiBotEngine';
 import { ownsVehicle } from './utils/party';
 import { busyDriverIds, driverUnavailableReason, isDispatched, vehicleFitsTrip } from './utils/dispatch';
@@ -182,6 +183,12 @@ export function App() {
   const [isSaaSModalOpen, setIsSaaSModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  // Số chủ xe chờ duyệt (hiện trên nút Bảo mật cho chủ hệ thống); tải lại khi đóng cửa sổ Bảo mật
+  const [pendingCarriers, setPendingCarriers] = useState(0);
+  const isSuperAdmin = authSession?.subRole === 'SUPER_ADMIN';
+  useEffect(() => {
+    if (isSuperAdmin && !isSecurityModalOpen) countPendingCarriers().then(setPendingCarriers);
+  }, [isSuperAdmin, isSecurityModalOpen]);
 
   useEffect(() => {
     const handleResize = () => setIsSmallScreen(window.innerWidth < 768);
@@ -1012,6 +1019,14 @@ export function App() {
                 >
                   <ShieldCheck className="w-4 h-4 text-slate-500" />
                   <span className="hidden sm:inline">Bảo mật</span>
+                  {pendingCarriers > 0 && (
+                    <span
+                      className="absolute -top-1 -right-1 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center"
+                      title={`${pendingCarriers} chủ xe chờ duyệt`}
+                    >
+                      {pendingCarriers}
+                    </span>
+                  )}
                 </button>
               )}
               {isAdmin && (

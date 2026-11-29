@@ -36,7 +36,7 @@ let auth: StoredAuth | null = (() => {
   }
 })();
 
-function storeAuth(data: any) {
+export function storeAuth(data: any) {
   auth = {
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
@@ -90,7 +90,7 @@ export async function authHeaders(): Promise<Record<string, string>> {
 }
 
 // Gọi REST/RPC bằng token của người đang đăng nhập (RLS quyết định được thấy gì)
-async function api(path: string, init: RequestInit = {}): Promise<Response> {
+export async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await accessToken();
   if (!token) throw new Error('AUTH_EXPIRED');
   const { url, anonKey } = getSupabaseCredentials();
@@ -105,7 +105,7 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
-async function rpc<T>(
+export async function rpc<T>(
   name: string,
   args: object
 ): Promise<{ ok: boolean; data?: T; code?: string; error?: string }> {

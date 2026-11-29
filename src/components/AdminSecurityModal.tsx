@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, ExternalLink, Globe, KeyRound, Lock, ShieldCheck, Trash2, UserCheck, UserPlus, X } from 'lucide-react';
 import { Driver } from '../types/fleet';
+import { CarrierApprovals } from './CarrierApprovals';
 import {
   adminUsers,
   changeMyPassword,
@@ -223,18 +224,23 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
             </div>
           </div>
 
+          {isSuperAdmin && <CarrierApprovals showToast={showToast} />}
+
           {/* 1. Danh sách người dùng được phép vào app */}
-          <div className="space-y-3">
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-blue-600" />
-              Người dùng được phép đăng nhập ({staff.length})
-            </h4>
+          <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+            <div>
+              <h4 className="text-sm font-bold text-blue-950 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                Người dùng được phép đăng nhập ({staff.length})
+              </h4>
+              <p className="text-blue-900/70">Nhân sự và tài xế do chủ hệ thống tạo. Đăng nhập ở trang /admin.</p>
+            </div>
             <div className="space-y-2.5">
               {staff.map((m) => (
                 <div
                   key={m.user_id}
                   className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    m.active ? 'bg-slate-50 border-slate-200' : 'bg-rose-50/60 border-rose-200'
+                    m.active ? 'bg-white border-blue-100' : 'bg-rose-50/60 border-rose-200'
                   }`}
                 >
                   <div className="space-y-1">

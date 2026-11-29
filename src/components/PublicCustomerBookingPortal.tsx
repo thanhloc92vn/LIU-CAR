@@ -451,6 +451,14 @@ export const PublicCustomerBookingPortal: React.FC = () => {
             </button>
 
             <a
+              href="/dang-ky"
+              title="Đăng ký làm chủ hàng hoặc chủ xe"
+              className="inline-flex items-center h-8 px-3.5 rounded-full border border-blue-600 text-blue-700 hover:bg-blue-50 text-xs font-semibold transition"
+            >
+              Đăng ký
+            </a>
+
+            <a
               href={`tel:${tenant.hotline.replace(/\./g, '')}`}
               className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
             >
