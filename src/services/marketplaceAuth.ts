@@ -1,10 +1,19 @@
-import { api, authHeaders, getSupabaseCredentials, isSignedIn, rpc, signOutSupabase, storeAuth } from './supabaseClient';
+import {
+  api,
+  authHeaders,
+  getSupabaseCredentials,
+  isSignedIn,
+  rpc,
+  signOutSupabase,
+  storeAuth,
+  uploadVehicleImage,
+} from './supabaseClient';
 
 // Tài khoản chủ hàng / chủ xe của sàn kết nối vận chuyển (trang /dang-ky). Tách khỏi đăng nhập nhân sự.
 export const MARKETPLACE_PATH = '/dang-ky';
 
 export type ProfileKind = 'SHIPPER' | 'CARRIER';
-export type ProfileStatus = 'ACTIVE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ProfileStatus = 'ACTIVE' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
 
 export interface Profile {
   user_id: string;
@@ -15,6 +24,9 @@ export interface Profile {
   company: string;
   vehicle_info: string;
   service_area: string;
+  vehicle_year: number | null;
+  vehicle_color: string;
+  vehicle_images: string[];
   status: ProfileStatus;
   review_note: string;
   created_at: string;
@@ -27,6 +39,9 @@ export interface ProfileInput {
   company?: string;
   vehicleInfo?: string;
   serviceArea?: string;
+  vehicleYear?: number | null;
+  vehicleColor?: string;
+  vehicleImages?: string[];
 }
 
 export { isSignedIn, signOutSupabase };
@@ -148,6 +163,13 @@ async function myUserId(): Promise<string | null> {
   }
 }
 
+// Ảnh xe của chủ xe: kho `carrier-images`, thư mục riêng <user_id>/ (supabase/carrier_vehicle_details.sql)
+export async function uploadCarrierImage(dataUrl: string): Promise<string> {
+  const uid = await myUserId();
+  if (!uid) throw new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
+  return uploadVehicleImage(dataUrl, `${uid}/`, 'carrier-images');
+}
+
 export async function registerProfile(input: ProfileInput): Promise<{ ok: boolean; error?: string }> {
   const r = await rpc('register_profile', {
     p_kind: input.kind,
@@ -156,6 +178,9 @@ export async function registerProfile(input: ProfileInput): Promise<{ ok: boolea
     p_company: input.company || '',
     p_vehicle_info: input.vehicleInfo || '',
     p_service_area: input.serviceArea || '',
+    p_vehicle_year: input.vehicleYear ?? null,
+    p_vehicle_color: input.vehicleColor || '',
+    p_vehicle_images: input.vehicleImages || [],
   });
   // Báo nhóm điều hành Telegram; máy chủ tự đọc hồ sơ theo token, lỗi thì bỏ qua (không chặn đăng ký)
   if (r.ok) {
@@ -184,6 +209,12 @@ export async function countPendingCarriers(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+// Khóa vĩnh viễn (kèm số điện thoại) hoặc mở khóa; xem supabase/profile_blocking.sql
+export async function setBlocked(userId: string, blocked: boolean, note: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await rpc('admin_set_blocked', { p_user_id: userId, p_blocked: blocked, p_note: note });
+  return { ok: r.ok, error: r.error };
 }
 
 export async function reviewCarrier(userId: string, approve: boolean, note: string): Promise<{ ok: boolean; error?: string }> {

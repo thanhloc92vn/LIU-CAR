@@ -34,7 +34,15 @@ export default async function handler(req, res) {
       `SĐT: ${p.phone}`,
       `Email: ${p.email}`,
       ...(p.company ? [`Công ty: ${p.company}`] : []),
-      ...(carrier ? [`Xe: ${p.vehicle_info}`, `Khu vực: ${p.service_area}`, 'Duyệt tại: /admin → Bảo mật → Thành viên đăng ký'] : []),
+      ...(carrier
+        ? [
+            `Xe: ${p.vehicle_info}`,
+            `Đời xe: ${p.vehicle_year || '?'} · Màu: ${p.vehicle_color || '?'}`,
+            `Khu vực: ${p.service_area}`,
+            ...(p.vehicle_images || []).map((u, i) => `Ảnh ${i + 1}: ${u}`),
+            'Duyệt tại: /admin → Bảo mật → Thành viên đăng ký',
+          ]
+        : []),
     ].join('\n');
 
     await sendMessage(botToken, chatId, text);

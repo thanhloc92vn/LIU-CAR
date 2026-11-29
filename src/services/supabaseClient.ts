@@ -446,12 +446,12 @@ const VEHICLE_IMAGE_BUCKET = 'vehicle-images';
 // Ảnh điểm du lịch trang khách dùng chung bucket, nằm trong thư mục riêng
 export const uploadDestinationImage = (dataUrl: string) => uploadVehicleImage(dataUrl, 'destinations/');
 
-export async function uploadVehicleImage(dataUrl: string, folder = ''): Promise<string> {
+export async function uploadVehicleImage(dataUrl: string, folder = '', bucket = VEHICLE_IMAGE_BUCKET): Promise<string> {
   const blob = await (await fetch(dataUrl)).blob();
   const name = `${folder}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   let res: Response;
   try {
-    res = await api(`/storage/v1/object/${VEHICLE_IMAGE_BUCKET}/${name}`, {
+    res = await api(`/storage/v1/object/${bucket}/${name}`, {
       method: 'POST',
       // Tên file luôn mới (timestamp) nên cho trình duyệt/CDN cache 1 năm; thiếu header này Supabase trả no-cache
       headers: { 'Content-Type': blob.type || 'image/jpeg', 'Cache-Control': 'max-age=31536000' },
@@ -465,7 +465,7 @@ export async function uploadVehicleImage(dataUrl: string, folder = ''): Promise<
     throw new Error(data?.message || `Không tải được ảnh lên (lỗi ${res.status})`);
   }
   const { url } = getSupabaseCredentials();
-  return `${url}/storage/v1/object/public/${VEHICLE_IMAGE_BUCKET}/${name}`;
+  return `${url}/storage/v1/object/public/${bucket}/${name}`;
 }
 
 // Bản sao dạng bảng (tenants, vehicles, drivers, trips) để xem trên Supabase Table Editor

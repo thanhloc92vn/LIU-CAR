@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Clock, LogOut, Package, Truck } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, Clock, LogOut, Package, Truck, X } from 'lucide-react';
+import { fileToCompressedDataUrl, MAX_VEHICLE_IMAGES } from '../utils/image';
 import {
   consumeOAuthRedirect,
   getMyProfile,
@@ -11,6 +12,7 @@ import {
   signOutSupabase,
   signUpWithEmail,
   startGoogleSignIn,
+  uploadCarrierImage,
 } from '../services/marketplaceAuth';
 import { ShipperOrders } from './ShipperOrders';
 
@@ -212,6 +214,16 @@ export const MarketplaceAccountPage: React.FC = () => {
     );
   }
 
+  if (profile?.status === 'BLOCKED') {
+    return (
+      <Shell onSignOut={logout}>
+        <ErrorBox
+          msg={`Tài khoản đã bị khóa${profile.review_note ? `: ${profile.review_note}` : ''}. Vui lòng liên hệ hotline nếu bạn cho rằng đây là nhầm lẫn.`}
+        />
+      </Shell>
+    );
+  }
+
   if (!profile || profile.status === 'REJECTED') {
     return (
       <Shell onSignOut={logout}>
@@ -230,7 +242,11 @@ export const MarketplaceAccountPage: React.FC = () => {
           <div className="font-extrabold text-slate-900">{profile.full_name}</div>
           <div>{profile.phone} · {profile.email}</div>
           <div className="text-xs text-slate-500">
-            {profile.kind === 'SHIPPER' ? 'Chủ hàng' : `Chủ xe · ${profile.vehicle_info} · ${profile.service_area}`}
+            {profile.kind === 'SHIPPER'
+              ? 'Chủ hàng'
+              : `Chủ xe · ${profile.vehicle_info}${profile.vehicle_year ? ` · đời ${profile.vehicle_year}` : ''}${
+                  profile.vehicle_color ? ` · màu ${profile.vehicle_color}` : ''
+                } · ${profile.service_area}`}
           </div>
         </div>
         {profile.kind === 'SHIPPER' ? (
@@ -350,17 +366,51 @@ const ProfileForm: React.FC<{ resubmit: boolean; onDone: () => void }> = ({ resu
   const [company, setCompany] = useState('');
   const [vehicleInfo, setVehicleInfo] = useState('');
   const [serviceArea, setServiceArea] = useState('');
+  const [vehicleYear, setVehicleYear] = useState('');
+  const [vehicleColor, setVehicleColor] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Chủ xe bị từ chối chỉ gửi lại được với vai trò chủ xe
   const effectiveKind: ProfileKind = resubmit ? 'CARRIER' : kind;
+  const carrier = effectiveKind === 'CARRIER';
+
+  const addImages = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError(null);
+    const room = MAX_VEHICLE_IMAGES - images.length;
+    setUploading(true);
+    const added: string[] = [];
+    for (const f of Array.from(files).slice(0, room)) {
+      try {
+        added.push(await uploadCarrierImage(await fileToCompressedDataUrl(f)));
+      } catch (err: any) {
+        setError(err.message);
+      }
+    }
+    setUploading(false);
+    setImages((prev) => [...prev, ...added]);
+    if (files.length > room) setError(`Chỉ được tối đa ${MAX_VEHICLE_IMAGES} ảnh`);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (carrier && images.length === 0) return setError('Vui lòng tải lên ít nhất 1 ảnh xe');
     setBusy(true);
-    const r = await registerProfile({ kind: effectiveKind, fullName, phone, company, vehicleInfo, serviceArea });
+    const r = await registerProfile({
+      kind: effectiveKind,
+      fullName,
+      phone,
+      company,
+      vehicleInfo,
+      serviceArea,
+      vehicleYear: Number(vehicleYear) || null,
+      vehicleColor,
+      vehicleImages: images,
+    });
     setBusy(false);
     if (r.ok) onDone();
     else setError(r.error || 'Không lưu được hồ sơ');
@@ -396,13 +446,62 @@ const ProfileForm: React.FC<{ resubmit: boolean; onDone: () => void }> = ({ resu
       {effectiveKind === 'CARRIER' && (
         <>
           <input value={vehicleInfo} onChange={(e) => setVehicleInfo(e.target.value)} placeholder="Loại xe, tải trọng, biển số *" className={inputCls} required />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={vehicleYear}
+              onChange={(e) => setVehicleYear(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="Đời xe (năm) *"
+              inputMode="numeric"
+              className={inputCls}
+              required
+            />
+            <input value={vehicleColor} onChange={(e) => setVehicleColor(e.target.value)} placeholder="Màu xe *" className={inputCls} required />
+          </div>
           <input value={serviceArea} onChange={(e) => setServiceArea(e.target.value)} placeholder="Khu vực / tuyến hoạt động *" className={inputCls} required />
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-slate-700">
+              Ảnh xe * ({images.length}/{MAX_VEHICLE_IMAGES}) — nên có 1 ảnh thấy rõ biển số
+            </div>
+            <p className="text-[11px] text-slate-500">Tối đa {MAX_VEHICLE_IMAGES} ảnh. Ảnh tự nén nhỏ (dưới 2MB) trước khi tải lên.</p>
+            <div className="flex flex-wrap gap-2">
+              {images.map((src) => (
+                <div key={src} className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200">
+                  <img src={src} alt="Ảnh xe" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setImages((prev) => prev.filter((x) => x !== src))}
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center"
+                    aria-label="Bỏ ảnh"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+              {images.length < MAX_VEHICLE_IMAGES && (
+                <label className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-500 text-slate-500 flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer">
+                  <Camera className="w-5 h-5" />
+                  {uploading ? 'Đang tải...' : 'Thêm ảnh'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={uploading}
+                    onChange={(e) => {
+                      addImages(e.target.files);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
           <p className="text-xs text-slate-500">Hồ sơ chủ xe cần được duyệt trước khi nhận chuyến.</p>
         </>
       )}
       <p className="text-xs text-slate-500">Số điện thoại chỉ hiện cho bên kia sau khi hai bên xác nhận chuyến.</p>
-      <button type="submit" disabled={busy} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold transition">
-        {busy ? 'Đang lưu...' : effectiveKind === 'CARRIER' ? 'Gửi hồ sơ chờ duyệt' : 'Hoàn tất đăng ký'}
+      <button type="submit" disabled={busy || uploading} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold transition">
+        {busy ? 'Đang lưu...' : carrier ? 'Gửi hồ sơ chờ duyệt' : 'Hoàn tất đăng ký'}
       </button>
     </form>
   );
