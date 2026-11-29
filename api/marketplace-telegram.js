@@ -14,7 +14,55 @@ import { hasServiceKey, headers, limited, sendMessage, signedInUser, supabaseUrl
 const SITE = (process.env.SITE_URL || 'https://www.thuexenha.com').replace(/\/$/, '');
 const ACCOUNT_URL = `${SITE}/tai-khoan`;
 const money = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
-const vnTime = (iso) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+const vnTime = (iso) =>
+  new Date(iso).toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+const CATEGORY = {
+  MOVING: 'Chuyển nhà, văn phòng',
+  FURNITURE: 'Nội thất, đồ gỗ',
+  ELECTRONICS: 'Điện máy, điện tử',
+  CONSTRUCTION: 'Vật liệu xây dựng',
+  PRODUCE: 'Nông sản, thực phẩm',
+  FROZEN: 'Hàng đông lạnh',
+  PARCEL: 'Tạp hóa, bưu kiện',
+  MACHINERY: 'Máy móc, thiết bị',
+  GARMENT: 'May mặc, hàng nhẹ',
+  OTHER: 'Khác',
+};
+// Che số điện thoại lỡ gõ trong mô tả / ghi chú (giống mask_phones trong SQL) cho tin gửi trước khi chốt
+const maskPhones = (s) => String(s || '').replace(/\d[\d .-]{6,}\d/g, '[đã ẩn]');
+
+// Dòng mô tả hàng hóa. mask = true (mặc định) khi gửi trước khi chốt: che số điện thoại lỡ gõ trong chữ
+const cargoLines = (o, mask = true) => {
+  const t = mask ? maskPhones : (s) => String(s || '');
+  return [
+    `Hàng: ${CATEGORY[o.cargo_category] || o.cargo_category} - ${t(o.cargo_description)}${o.weight_kg ? ` (~${o.weight_kg} kg)` : ''}`,
+    ...(o.fragile || o.needs_loading ? [[o.fragile && 'Dễ vỡ', o.needs_loading && 'Cần bốc xếp'].filter(Boolean).join(', ')] : []),
+    `Xe cần: ${o.vehicle_class || 'Chưa rõ'}${o.distance_km ? ` · ~${Math.round(o.distance_km)} km` : ''}`,
+    ...(o.notes ? [`Ghi chú: ${t(o.notes)}`] : []),
+  ];
+};
+
+const mapsDir = (address, lat, lng) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+    typeof lat === 'number' && typeof lng === 'number' ? `${lat},${lng}` : address
+  )}`;
+
+async function sendLocation(token, chatId, lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return;
+  await fetch(`https://api.telegram.org/bot${token}/sendLocation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, latitude: lat, longitude: lng }),
+  }).catch(() => {});
+}
 
 let botUsername = '';
 async function getBotUsername(token) {
@@ -100,17 +148,20 @@ export default async function handler(req, res) {
       const order =
         offer &&
         (await first(
-          `freight_orders?id=eq.${offer.order_id}&shipper_id=eq.${user.id}&select=code,pickup_area,dropoff_area,pickup_at`
+          `freight_orders?id=eq.${offer.order_id}&shipper_id=eq.${user.id}&select=code,pickup_area,dropoff_area,pickup_at,deliver_by,cargo_category,cargo_description,weight_kg,fragile,needs_loading,vehicle_class,distance_km,notes`
         ));
       if (!order) return res.status(404).json({ error: 'not_found' });
       const carrier = await first(`profiles?user_id=eq.${offer.carrier_id}&select=telegram_chat_id`);
       if (!carrier?.telegram_chat_id) return res.status(200).json({ ok: true, skipped: 'not_linked' });
+      // Chưa chốt: chỉ gửi phần an toàn (khu vực, hàng hóa), chưa có SĐT / địa chỉ chi tiết
       const text = [
         `Chủ hàng đã chọn xe của bạn cho đơn ${order.code}. Vào trang để XÁC NHẬN chạy chuyến.`,
         `Tuyến: ${order.pickup_area} → ${order.dropoff_area}`,
-        `Lấy hàng: ${vnTime(order.pickup_at)}`,
+        `Lấy hàng: ${vnTime(order.pickup_at)}${order.deliver_by ? ` · Giao trước: ${vnTime(order.deliver_by)}` : ''}`,
+        ...cargoLines(order),
         `Giá: ${money(offer.price)}`,
-        `Xem chi tiết: ${ACCOUNT_URL}`,
+        'Số điện thoại và địa chỉ đầy đủ của chủ hàng sẽ gửi ngay khi bạn bấm Xác nhận.',
+        `Xác nhận tại: ${ACCOUNT_URL}`,
       ].join('\n');
       await sendMessage(botToken, carrier.telegram_chat_id, text);
       return res.status(200).json({ ok: true });
@@ -131,8 +182,48 @@ export default async function handler(req, res) {
       let text = '';
       const head = `${o.code} · ${o.pickup_area} → ${o.dropoff_area}`;
       if (ev === 'confirmed' && isCarrier && o.status === 'CONFIRMED') {
+        // Đã chốt: gửi liên hệ đầy đủ cho cả hai bên (riêng từng người), chủ xe nhận thêm ghim vị trí điểm lấy hàng
+        const full = await first(
+          `freight_orders?id=eq.${orderId}&select=pickup_address,dropoff_address,pickup_lat,pickup_lng,deliver_by,cargo_category,cargo_description,weight_kg,fragile,needs_loading,vehicle_class,distance_km,notes`
+        );
+        const s = await first(`profiles?user_id=eq.${o.shipper_id}&select=full_name,phone,company,telegram_chat_id`);
+        const c = await first(
+          `profiles?user_id=eq.${o.carrier_id}&select=full_name,phone,company,vehicle_info,vehicle_year,vehicle_color,telegram_chat_id`
+        );
+        const price = money(o.agreed_price ?? o.price);
+        if (c?.telegram_chat_id && full && s) {
+          await sendMessage(
+            botToken,
+            c.telegram_chat_id,
+            [
+              `ĐÃ CHỐT CHUYẾN ${o.code}`,
+              `Chủ hàng: ${s.full_name}${s.company ? ` (${s.company})` : ''}`,
+              `SĐT: ${s.phone}`,
+              `Lấy hàng: ${full.pickup_address}`,
+              `Chỉ đường: ${mapsDir(full.pickup_address, full.pickup_lat, full.pickup_lng)}`,
+              `Giao hàng: ${full.dropoff_address}`,
+              `Chỉ đường: ${mapsDir(full.dropoff_address)}`,
+              `Thời gian lấy: ${vnTime(o.pickup_at)}${full.deliver_by ? ` · Giao trước: ${vnTime(full.deliver_by)}` : ''}`,
+              ...cargoLines(full, false),
+              `Giá thỏa thuận: ${price}`,
+              `Khi lấy hàng xong, bấm "Đã lấy hàng" tại: ${ACCOUNT_URL}`,
+            ].join('\n')
+          );
+          await sendLocation(botToken, c.telegram_chat_id, full.pickup_lat, full.pickup_lng);
+        }
         to = o.shipper_id;
-        text = `Chủ xe đã XÁC NHẬN chuyến ${head}\nGiá: ${money(o.agreed_price ?? o.price)}\nSố điện thoại chủ xe đã hiện trong trang: ${ACCOUNT_URL}`;
+        text = [
+          `Chủ xe đã XÁC NHẬN chuyến ${head}`,
+          ...(c
+            ? [
+                `Chủ xe: ${c.full_name}${c.company ? ` (${c.company})` : ''}`,
+                `SĐT: ${c.phone}`,
+                `Xe: ${c.vehicle_info}${c.vehicle_year ? ` · đời ${c.vehicle_year}` : ''}${c.vehicle_color ? ` · màu ${c.vehicle_color}` : ''}`,
+              ]
+            : []),
+          `Giá thỏa thuận: ${price}`,
+          `Theo dõi chuyến: ${ACCOUNT_URL}`,
+        ].join('\n');
       } else if (ev === 'declined' && o.status === 'OPEN') {
         const mine = await first(`order_offers?order_id=eq.${orderId}&carrier_id=eq.${user.id}&status=eq.WITHDRAWN&select=id`);
         if (mine) {

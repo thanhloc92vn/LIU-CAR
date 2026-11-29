@@ -176,7 +176,7 @@ export const FreightOrderForm: React.FC<{ onCreated: (code: string) => void; onC
           <PlaceInput value={dropoff} onChange={setDropoff} onPick={setDropoffId} placeholder="Gõ địa chỉ giao hàng..." required />
         </label>
         {route && <p className="text-xs font-bold text-blue-700">Quãng đường ước tính: ~{Math.round(route.km)} km</p>}
-        <p className="text-xs text-slate-500">Chủ xe chỉ thấy quận/huyện. Địa chỉ chi tiết chỉ hiện khi hai bên đã chốt chuyến.</p>
+        <p className="text-xs text-slate-500">Chủ xe chỉ thấy xã/phường và tỉnh. Địa chỉ chi tiết chỉ hiện khi hai bên đã chốt chuyến.</p>
       </div>
 
       {/* 4. Thời gian */}
