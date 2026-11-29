@@ -16,24 +16,129 @@ import {
 const inputCls =
   'w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none';
 
-const Shell: React.FC<{ children: React.ReactNode; onSignOut?: () => void }> = ({ children, onSignOut }) => (
-  <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-    <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-extrabold text-slate-900">Kết nối vận chuyển</h1>
-        {onSignOut && (
-          <button type="button" onClick={onSignOut} className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-rose-600">
-            <LogOut className="w-3.5 h-3.5" /> Đăng xuất
-          </button>
-        )}
+// Logo chữ G nhiều màu của Google (dùng cho nút đăng nhập Google)
+const GoogleG = () => (
+  <svg viewBox="0 0 48 48" className="w-5 h-5" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
+const BENEFITS: { title: string; Icon: typeof Package; items: string[] }[] = [
+  {
+    title: 'Cho chủ hàng',
+    Icon: Package,
+    items: [
+      'Tự đặt giá cước, không bị ép giá',
+      'Chỉ chủ xe đã duyệt hồ sơ mới được nhận đơn',
+      'Số điện thoại chỉ hiện khi hai bên chốt chuyến',
+    ],
+  },
+  {
+    title: 'Cho chủ xe',
+    Icon: Truck,
+    items: [
+      'Tìm hàng chiều về, bớt chạy xe rỗng',
+      'Chọn đơn đúng tuyến, đúng ngày mình chạy',
+      'Nhận đủ cước, nền tảng không thu phí',
+    ],
+  },
+];
+
+const STEPS = ['Đăng đơn', 'Chủ xe nhận', 'Xác nhận & liên hệ'];
+
+const Shell: React.FC<{ children: React.ReactNode; onSignOut?: () => void }> = ({ children, onSignOut }) => {
+  // Hotline lấy từ dữ liệu công ty công khai (cùng nguồn với trang chủ)
+  const [hotline, setHotline] = useState('');
+  useEffect(() => {
+    fetch('/api/public-catalog')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setHotline(d?.tenant?.hotline || ''))
+      .catch(() => {});
+  }, []);
+
+  return (
+  <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50 flex items-center justify-center p-4 sm:p-6">
+    <div className="w-full max-w-4xl bg-white rounded-3xl shadow-xl shadow-slate-300/40 border border-slate-200 overflow-hidden">
+      <div className="flex h-1.5" aria-hidden="true">
+        <span className="flex-1 bg-[#4285F4]" />
+        <span className="flex-1 bg-[#EA4335]" />
+        <span className="flex-1 bg-[#FBBC05]" />
+        <span className="flex-1 bg-[#34A853]" />
       </div>
-      {children}
-      <div className="pt-3 border-t border-slate-200 text-center">
-        <a href="/" className="text-xs font-bold text-slate-500 hover:text-blue-600">← Về trang đặt xe</a>
+      <div className="grid md:grid-cols-2">
+        <aside className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-6 sm:p-8 flex flex-col gap-6">
+          <a href="/" className="inline-flex items-center gap-2.5 self-start">
+            <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+              <Truck className="w-5 h-5" />
+            </span>
+            <span className="font-extrabold tracking-tight">Thuê xe nhà</span>
+          </a>
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight">Gửi hàng nhanh. Xe về không rỗng.</h1>
+            <p className="text-sm text-blue-100">
+              Chủ hàng đăng đơn, chủ xe gần đó nhận chuyến. Không qua trung gian, miễn phí kết nối.
+            </p>
+          </div>
+          <div className="hidden md:flex flex-col gap-4">
+            {BENEFITS.map(({ title, Icon, items }) => (
+              <div key={title} className="rounded-2xl bg-white/10 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-sm font-extrabold">
+                  <Icon className="w-4 h-4" /> {title}
+                </div>
+                <ul className="space-y-1.5 text-sm text-blue-50">
+                  {items.map((t) => (
+                    <li key={t} className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-300" />
+                      <span>{t}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <ol className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs font-bold text-blue-50 whitespace-nowrap">
+            {STEPS.map((s, i) => (
+              <React.Fragment key={s}>
+                {i > 0 && <span className="text-blue-300">→</span>}
+                <li className="inline-flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-white text-blue-700 flex items-center justify-center text-[11px]">{i + 1}</span>
+                  {s}
+                </li>
+              </React.Fragment>
+            ))}
+          </ol>
+          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Miễn phí kết nối
+            </span>
+            {hotline && (
+              <a href={`tel:${hotline.replace(/\D/g, '')}`} className="font-bold text-white hover:underline">
+                Hotline {hotline}
+              </a>
+            )}
+          </div>
+        </aside>
+        <main className="p-6 sm:p-8 flex flex-col gap-5">
+          {onSignOut && (
+            <div className="flex justify-end -mb-2">
+              <button type="button" onClick={onSignOut} className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-rose-600">
+                <LogOut className="w-3.5 h-3.5" /> Đăng xuất
+              </button>
+            </div>
+          )}
+          {children}
+          <div className="mt-auto pt-4 border-t border-slate-100 text-center">
+            <a href="/" className="text-xs font-bold text-slate-500 hover:text-blue-600">← Về trang đặt xe</a>
+          </div>
+        </main>
       </div>
     </div>
   </div>
-);
+  );
+};
 
 const ErrorBox: React.FC<{ msg: string }> = ({ msg }) => (
   <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2">
@@ -175,31 +280,45 @@ const LoginForm: React.FC<{ initialError: string | null; onDone: () => void }> =
   };
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-600">Đăng nhập để đăng đơn hàng (chủ hàng) hoặc nhận chuyến (chủ xe).</p>
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-extrabold text-slate-900">{mode === 'IN' ? 'Chào mừng bạn' : 'Tạo tài khoản mới'}</h2>
+        <p className="text-sm text-slate-500">Đăng nhập để đăng đơn hàng (chủ hàng) hoặc nhận chuyến (chủ xe).</p>
+      </div>
       {error && <ErrorBox msg={error} />}
       {info && <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">{info}</div>}
       <button
         type="button"
         onClick={startGoogleSignIn}
-        className="w-full py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-extrabold text-slate-800 transition"
+        className="w-full h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:shadow-sm inline-flex items-center justify-center gap-3 text-sm font-semibold text-slate-700 transition"
       >
+        <GoogleG />
         Tiếp tục với Google
       </button>
-      <div className="text-center text-xs text-slate-400">hoặc dùng email</div>
+      <div className="flex items-center gap-3 text-xs text-slate-400">
+        <span className="h-px flex-1 bg-slate-200" />
+        hoặc dùng email
+        <span className="h-px flex-1 bg-slate-200" />
+      </div>
       <form onSubmit={submit} className="space-y-3">
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" className={inputCls} required />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Mật khẩu (ít nhất 8 ký tự)"
-          autoComplete={mode === 'IN' ? 'current-password' : 'new-password'}
-          minLength={8}
-          className={inputCls}
-          required
-        />
-        <button type="submit" disabled={busy} className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold transition">
+        <label className="block">
+          <span className="block text-xs font-bold text-slate-700 mb-1">Email</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" autoComplete="email" className={inputCls} required />
+        </label>
+        <label className="block">
+          <span className="block text-xs font-bold text-slate-700 mb-1">Mật khẩu</span>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Ít nhất 8 ký tự"
+            autoComplete={mode === 'IN' ? 'current-password' : 'new-password'}
+            minLength={8}
+            className={inputCls}
+            required
+          />
+        </label>
+        <button type="submit" disabled={busy} className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold transition">
           {busy ? 'Đang xử lý...' : mode === 'IN' ? 'Đăng nhập' : 'Tạo tài khoản'}
         </button>
       </form>
@@ -214,6 +333,13 @@ const LoginForm: React.FC<{ initialError: string | null; onDone: () => void }> =
       >
         {mode === 'IN' ? 'Chưa có tài khoản? Đăng ký bằng email' : 'Đã có tài khoản? Đăng nhập'}
       </button>
+      <p className="text-xs text-slate-400 text-center">
+        Bằng việc tiếp tục, bạn đồng ý với{' '}
+        <a href="/dieu-khoan" target="_blank" rel="noopener" className="underline hover:text-blue-600">
+          Điều khoản sử dụng
+        </a>
+        .
+      </p>
     </div>
   );
 };
