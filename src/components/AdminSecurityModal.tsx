@@ -70,7 +70,6 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
     setTimeout(() => setCopiedLink(null), 2500);
   };
 
-  const driverName = (id: string | null) => drivers.find((d) => d.id === id)?.fullName || id || '';
 
   const save = async (m: Parameters<typeof setStaff>[0], doneMsg: string) => {
     setBusy(true);
@@ -251,8 +250,7 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
                       )}
                     </div>
                     <div className="text-slate-500">
-                      {m.email}
-                      {m.role === 'DRIVER' && ` • Hồ sơ tài xế: ${driverName(m.driver_id)}`}
+                      {m.role === 'DRIVER' ? m.email.replace(/@taixe\.haydixe\.vn$/, '') : m.email}
                     </div>
                     {resetFor === m.user_id && (
                       <div className="flex items-center gap-2 pt-1">

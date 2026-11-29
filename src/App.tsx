@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Calendar,
+  CalendarRange,
   Car,
   ChevronRight,
   Edit3,
@@ -13,6 +14,7 @@ import {
   Plus,
   Route,
   Printer,
+  Search,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -46,6 +48,7 @@ import {
   uploadVehicleImage,
 } from './services/supabaseClient';
 import { calculateTripFinancials, formatVND } from './utils/calculations';
+import { monthRangeLocal, todayLocal } from './utils/date';
 import { buildBotDispatchMessage } from './utils/aiBotEngine';
 import { ownsVehicle } from './utils/party';
 import { busyDriverIds, driverUnavailableReason, isDispatched, vehicleFitsTrip } from './utils/dispatch';
@@ -68,13 +71,22 @@ import { TermsPage } from './components/TermsPage';
 
 type ActiveTab = 'BOOKINGS' | 'JOURNEYS' | 'FINANCE' | 'FLEET_DRIVERS' | 'AI_BOT' | 'SITE_CONTENT';
 
-const NAV_TABS: { id: ActiveTab; label: string; short: string; icon: React.ElementType }[] = [
-  { id: 'BOOKINGS', label: 'Lịch đặt xe', short: 'Lịch xe', icon: Calendar },
-  { id: 'JOURNEYS', label: 'Hành trình chuyến', short: 'Hành trình', icon: Route },
-  { id: 'FINANCE', label: 'Doanh thu & đối soát', short: 'Đối soát', icon: Wallet },
-  { id: 'FLEET_DRIVERS', label: 'Đội xe & tài xế', short: 'Đội xe', icon: Users },
-  { id: 'AI_BOT', label: 'Bot Telegram', short: 'Bot', icon: Bot },
-  { id: 'SITE_CONTENT', label: 'Nội dung trang khách', short: 'Trang khách', icon: Globe },
+// Mỗi tab một màu: on = đang chọn (nền đậm, chữ trắng), off = chưa chọn (nền nhạt, chữ đậm), text = màu chữ khi chọn trên di động
+const NAV_TABS: {
+  id: ActiveTab;
+  label: string;
+  short: string;
+  icon: React.ElementType;
+  on: string;
+  off: string;
+  text: string;
+}[] = [
+  { id: 'BOOKINGS', label: 'Lịch đặt xe', short: 'Lịch xe', icon: Calendar, on: 'bg-blue-600 text-white', off: 'bg-blue-100 text-blue-800 hover:bg-blue-200', text: 'text-blue-600' },
+  { id: 'JOURNEYS', label: 'Hành trình chuyến', short: 'Hành trình', icon: Route, on: 'bg-violet-600 text-white', off: 'bg-violet-100 text-violet-800 hover:bg-violet-200', text: 'text-violet-600' },
+  { id: 'FINANCE', label: 'Doanh thu & đối soát', short: 'Đối soát', icon: Wallet, on: 'bg-emerald-600 text-white', off: 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200', text: 'text-emerald-600' },
+  { id: 'FLEET_DRIVERS', label: 'Đội xe & tài xế', short: 'Đội xe', icon: Users, on: 'bg-orange-500 text-white', off: 'bg-orange-100 text-orange-800 hover:bg-orange-200', text: 'text-orange-500' },
+  { id: 'AI_BOT', label: 'Bot Telegram', short: 'Bot', icon: Bot, on: 'bg-sky-600 text-white', off: 'bg-sky-100 text-sky-800 hover:bg-sky-200', text: 'text-sky-600' },
+  { id: 'SITE_CONTENT', label: 'Nội dung trang khách', short: 'Trang khách', icon: Globe, on: 'bg-rose-600 text-white', off: 'bg-rose-100 text-rose-800 hover:bg-rose-200', text: 'text-rose-600' },
 ];
 
 // Dải trạng thái chuyến: Đã xác nhận, Đang chạy, Hoàn thành. Bước đã qua màu nhạt, bước hiện tại màu đậm.
@@ -165,7 +177,10 @@ export function App() {
   const [bookingRouteFilter, setBookingRouteFilter] = useState<'ALL' | 'HIGHWAY' | 'NATIONAL_ROAD'>(
     'ALL'
   );
-  const [bookingDriverFilter, setBookingDriverFilter] = useState<string>('ALL');
+  const [bookingSearch, setBookingSearch] = useState<string>('');
+  const [bookingPeriod, setBookingPeriod] = useState<string>('ALL');
+  const [bookingDateFrom, setBookingDateFrom] = useState<string>('');
+  const [bookingDateTo, setBookingDateTo] = useState<string>('');
 
   // Modals
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
@@ -388,18 +403,42 @@ export function App() {
 
   // Filtered bookings for Tab 1
   const filteredDashboardTrips = useMemo(() => {
+    // Bỏ dấu + chữ thường để gõ "vung tau" vẫn ra "Vũng Tàu"
+    const norm = (x: string | undefined) =>
+      (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+    const q = norm(bookingSearch.trim());
+    const qDigits = q.replace(/\s/g, '');
     return tenantTrips.filter((t) => {
-      if (bookingDriverFilter !== 'ALL' && t.driverId !== bookingDriverFilter) return false;
+      if (q) {
+        const veh = tenantVehicles.find((v) => v.id === t.vehicleId);
+        const drv = tenantDrivers.find((d) => d.id === t.driverId);
+        const hit =
+          [
+            t.tripCode,
+            t.customerName,
+            t.pickupLocation,
+            t.dropoffLocation,
+            t.routeDetail,
+            drv?.fullName,
+            veh?.plateNumber,
+            veh ? `${veh.brand} ${veh.model}` : '',
+          ].some((x) => norm(x).includes(q)) ||
+          (/^\d+$/.test(qDigits) &&
+            [t.customerPhone, drv?.phone].some((x) => (x || '').replace(/\D/g, '').includes(qDigits)));
+        if (!hit) return false;
+      }
       if (bookingRouteFilter === 'HIGHWAY' && t.routeType !== 'HIGHWAY' && t.routeType !== 'MIXED')
         return false;
       if (bookingRouteFilter === 'NATIONAL_ROAD' && t.routeType !== 'NATIONAL_ROAD') return false;
+      if (bookingDateFrom && t.tripDate < bookingDateFrom) return false;
+      if (bookingDateTo && t.tripDate > bookingDateTo) return false;
       if (bookingSeatFilter !== 'ALL') {
         const veh = tenantVehicles.find((v) => v.id === t.vehicleId);
         if (!veh || veh.seatCategory !== bookingSeatFilter) return false;
       }
       return true;
     });
-  }, [tenantTrips, bookingDriverFilter, bookingRouteFilter, bookingSeatFilter, tenantVehicles]);
+  }, [tenantTrips, bookingSearch, bookingDateFrom, bookingDateTo, bookingRouteFilter, bookingSeatFilter, tenantVehicles, tenantDrivers]);
 
   // Auth Handlers
   const handleLoginSuccess = (session: AuthUserSession) => {
@@ -948,7 +987,7 @@ export function App() {
               <div className="min-w-0">
                 <h1 className="text-sm font-semibold leading-tight truncate">Thuê xe nhà</h1>
                 <p className="text-xs text-slate-500 leading-tight truncate">
-                  {activeTenant.shortName} · {authSession.role === 'ADMIN' ? 'Quản trị' : 'Tài xế'} · {authSession.fullName}
+                  {authSession.role === 'ADMIN' ? 'Quản trị' : 'Tài xế'} · {authSession.fullName}
                 </p>
               </div>
             </div>
@@ -1017,10 +1056,8 @@ export function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 h-9 px-4 rounded-xl text-sm font-medium transition ${
-                    activeTab === tab.id
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-white text-slate-700 shadow-sm hover:bg-blue-100/70 hover:text-blue-700'
+                  className={`inline-flex items-center gap-2 h-9 px-4 rounded-xl text-sm font-semibold shadow-sm transition ${
+                    activeTab === tab.id ? tab.on : tab.off
                   }`}
                 >
                   <tab.icon className="w-4 h-4" />
@@ -1049,106 +1086,148 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('FINANCE')}
-                  className="text-left bg-white rounded-2xl p-4 shadow-sm hover:shadow-md transition"
+                  className="text-left bg-gradient-to-br from-emerald-50 to-white border border-emerald-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition"
                 >
-                  <div className="text-xs font-medium text-slate-500">Tổng doanh thu</div>
-                  <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1 text-slate-900">
+                  <div className="text-xs font-medium text-emerald-700">Tổng doanh thu</div>
+                  <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1 text-emerald-700">
                     {formatVND(kpi.grossRevenue)}
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {tenantTrips.filter((t) => t.status === 'COMPLETED').length} chuyến hoàn thành
-                  </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('FINANCE')}
-                  className="text-left bg-white rounded-2xl p-4 shadow-sm hover:shadow-md transition"
+                  className="text-left bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition"
                 >
-                  <div className="text-xs font-medium text-slate-500">Cấn trừ & chi phí nhập tay</div>
-                  <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1 text-slate-900">
+                  <div className="text-xs font-medium text-amber-700">Cấn trừ & chi phí nhập tay</div>
+                  <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1 text-amber-700">
                     {formatVND(kpi.totalAutoDeducted + kpi.totalManualExpense)}
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Tự động: {formatVND(kpi.totalAutoDeducted)}
-                  </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('FINANCE')}
-                  className="text-left bg-white rounded-2xl p-4 shadow-sm hover:shadow-md transition"
+                  className="text-left bg-gradient-to-br from-rose-50 to-white border border-rose-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition"
                 >
-                  <div className="text-xs font-medium text-slate-500">Phạt & đậu xe</div>
+                  <div className="text-xs font-medium text-rose-700">Phạt & đậu xe</div>
                   <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1 text-rose-600">
                     {formatVND(kpi.totalRiskExpense)}
                   </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Đậu xe {formatVND(kpi.totalParking)} · Phạt {formatVND(kpi.totalTrafficFine)}
-                  </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('FINANCE')}
-                  className="text-left bg-slate-900 text-white rounded-2xl p-4 shadow-sm hover:bg-slate-800 transition"
+                  className="text-left bg-gradient-to-br from-blue-600 to-indigo-800 text-white rounded-2xl p-4 shadow-md hover:brightness-110 transition"
                 >
-                  <div className="text-xs font-medium text-slate-400">Thực còn vào tài khoản</div>
+                  <div className="text-xs font-medium text-blue-100 inline-flex items-center gap-0.5">
+                    Thực còn vào tài khoản <ChevronRight className="w-3 h-3" />
+                  </div>
                   <div className="text-xl sm:text-2xl font-semibold tracking-tight mt-1">
                     {formatVND(kpi.netRemainingToAccount)}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1 inline-flex items-center gap-0.5">
-                    Xem đối soát <ChevronRight className="w-3 h-3" />
                   </div>
                 </button>
               </div>
 
               {/* Bộ lọc */}
-              <div className="bg-white rounded-2xl p-3 shadow-sm space-y-3">
-                <div className="flex items-center gap-1 overflow-x-auto p-1 rounded-xl bg-slate-100 w-fit max-w-full">
-                  {(['ALL', '4 chỗ', '5 chỗ', '7 chỗ', '9 chỗ Limousine', '16 chỗ'] as const).map(
-                    (seat) => (
-                      <button
-                        key={seat}
-                        type="button"
-                        onClick={() => setBookingSeatFilter(seat)}
-                        className={`px-3 h-7 rounded-lg text-xs font-medium shrink-0 transition ${
-                          bookingSeatFilter === seat
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+              <div className="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
+                <div className="flex flex-col md:flex-row md:items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={bookingSearch}
+                      onChange={(e) => setBookingSearch(e.target.value)}
+                      placeholder="Tìm mã chuyến, khách, SĐT, tài xế, điểm đi/đến, biển số, tên xe..."
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none transition"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 md:flex gap-2 shrink-0">
+                    {/* Kỳ / tháng */}
+                    <div className="relative">
+                      <CalendarRange className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={bookingPeriod}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setBookingPeriod(v);
+                          if (v === 'ALL') {
+                            setBookingDateFrom('');
+                            setBookingDateTo('');
+                          } else if (v === 'TODAY') {
+                            setBookingDateFrom(todayLocal());
+                            setBookingDateTo(todayLocal());
+                          } else if (v !== 'CUSTOM') {
+                            const r = monthRangeLocal(v === 'THIS_MONTH' ? 0 : v === 'NEXT_MONTH' ? 1 : -1);
+                            setBookingDateFrom(r.from);
+                            setBookingDateTo(r.to);
+                          }
+                        }}
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
                       >
-                        {seat === 'ALL' ? 'Tất cả' : seat}
-                      </button>
-                    )
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  <select
-                    value={bookingRouteFilter}
-                    onChange={(e) =>
-                      setBookingRouteFilter(e.target.value as 'ALL' | 'HIGHWAY' | 'NATIONAL_ROAD')
-                    }
-                    className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-800"
-                  >
-                    <option value="ALL">Tất cả tuyến đường</option>
-                    <option value="HIGHWAY">Cao tốc (ETC)</option>
-                    <option value="NATIONAL_ROAD">Quốc lộ</option>
-                  </select>
-
-                  <select
-                    value={bookingDriverFilter}
-                    onChange={(e) => setBookingDriverFilter(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-800"
-                  >
-                    <option value="ALL">Tất cả tài xế</option>
-                    {tenantDrivers.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.fullName} ({d.telegramUsername})
-                      </option>
-                    ))}
-                  </select>
+                        <option value="ALL">Tất cả thời gian</option>
+                        <option value="TODAY">Hôm nay</option>
+                        <option value="THIS_MONTH">Tháng này ({monthRangeLocal(0).label})</option>
+                        <option value="NEXT_MONTH">Tháng sau ({monthRangeLocal(1).label})</option>
+                        <option value="LAST_MONTH">Tháng trước ({monthRangeLocal(-1).label})</option>
+                        {bookingPeriod === 'CUSTOM' && <option value="CUSTOM">Tùy chọn ngày</option>}
+                      </select>
+                    </div>
+                    {/* Từ ngày → Đến ngày */}
+                    <div className="col-span-2 md:col-span-1 flex items-center gap-1 h-10 rounded-xl border border-slate-200 bg-slate-50 px-2">
+                      <input
+                        type="date"
+                        value={bookingDateFrom}
+                        onChange={(e) => {
+                          setBookingDateFrom(e.target.value);
+                          setBookingPeriod('CUSTOM');
+                        }}
+                        className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-800 outline-none"
+                        title="Từ ngày"
+                      />
+                      <span className="text-slate-400 text-xs">→</span>
+                      <input
+                        type="date"
+                        value={bookingDateTo}
+                        onChange={(e) => {
+                          setBookingDateTo(e.target.value);
+                          setBookingPeriod('CUSTOM');
+                        }}
+                        className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-800 outline-none"
+                        title="Đến ngày"
+                      />
+                    </div>
+                    <div className="relative">
+                      <Car className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={bookingSeatFilter}
+                        onChange={(e) => setBookingSeatFilter(e.target.value as 'ALL' | SeatCategory)}
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
+                      >
+                        <option value="ALL">Tất cả loại xe</option>
+                        {(['4 chỗ', '5 chỗ', '7 chỗ', '9 chỗ Limousine', '16 chỗ'] as const).map((seat) => (
+                          <option key={seat} value={seat}>
+                            Xe {seat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="relative">
+                      <Route className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={bookingRouteFilter}
+                        onChange={(e) =>
+                          setBookingRouteFilter(e.target.value as 'ALL' | 'HIGHWAY' | 'NATIONAL_ROAD')
+                        }
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
+                      >
+                        <option value="ALL">Tất cả tuyến</option>
+                        <option value="HIGHWAY">Cao tốc (ETC)</option>
+                        <option value="NATIONAL_ROAD">Quốc lộ</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1177,11 +1256,16 @@ export function App() {
                       {/* Hàng đầu: mã chuyến, trạng thái, thao tác */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold text-slate-900">#{trip.tripCode}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                              trip.bookingType === 'SELF_DRIVE'
+                                ? 'bg-green-100 text-green-700'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
                             {trip.bookingType === 'SELF_DRIVE' ? 'Tự lái' : 'Có tài xế'}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-medium">
                             {trip.routeType === 'HIGHWAY'
                               ? 'Cao tốc'
                               : trip.routeType === 'NATIONAL_ROAD'
@@ -1326,7 +1410,7 @@ export function App() {
                       )}
 
                       {/* Lộ trình & tài xế */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 text-sm">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-blue-50/60 border border-blue-100 p-4 text-sm">
                         <div className="space-y-1.5">
                           <div className="font-medium text-slate-900 flex items-start gap-1.5">
                             <MapPin className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
@@ -1356,7 +1440,7 @@ export function App() {
                         </div>
 
                         {trip.bookingType === 'SELF_DRIVE' ? (
-                          <div className="md:border-l md:border-slate-200 md:pl-4 space-y-2">
+                          <div className="md:border-l md:border-blue-100 md:pl-4 space-y-2">
                             <div className="text-slate-600 flex items-start gap-1.5">
                               <UserCheck className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                               <span>Khách tự lái, không gán tài xế</span>
@@ -1370,7 +1454,7 @@ export function App() {
                             )}
                           </div>
                         ) : (
-                        <div className="space-y-1.5 md:border-l md:border-slate-200 md:pl-4">
+                        <div className="space-y-1.5 md:border-l md:border-blue-100 md:pl-4">
                           {isAdmin && trip.status !== 'COMPLETED' && trip.status !== 'CANCELLED' ? (
                             <div className="space-y-1.5">
                               <select
@@ -1490,8 +1574,8 @@ export function App() {
                                   trip.completedAt
                                     ? new Date(trip.completedAt).toLocaleString('vi-VN')
                                     : ''
-                                }${trip.completedByName ? ` · xác nhận bởi ${trip.completedByName}` : ''}. Đã ghi nhận vào doanh thu.`
-                              : 'Số liệu dưới đây là dự kiến, được ghi nhận vào doanh thu khi chuyến hoàn thành.'}
+                                }${trip.completedByName ? ` · ${trip.completedByName}` : ''}`
+                              : 'Số liệu dự kiến'}
                           </p>
                           <div className="flex items-center gap-2">
                             {trip.bookingType === 'SELF_DRIVE' ? (
@@ -1571,35 +1655,35 @@ export function App() {
                       )}
 
                       {/* Đối soát chuyến */}
-                      <div className="grid grid-cols-2 md:grid-cols-6 gap-px rounded-xl overflow-hidden bg-slate-200 text-sm">
-                        <div className="bg-white px-3 py-2.5">
+                      <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-sm">
+                        <div className="rounded-xl px-3 py-2.5 bg-emerald-50 border border-emerald-200">
                           <div className="text-xs text-slate-500">Tiền chuyến</div>
-                          <div className="font-semibold text-slate-900">{formatVND(fin.grossRevenue)}</div>
+                          <div className="font-semibold text-emerald-700">{formatVND(fin.grossRevenue)}</div>
                         </div>
-                        <div className="bg-white px-3 py-2.5">
+                        <div className="rounded-xl px-3 py-2.5 bg-amber-50 border border-amber-200">
                           <div className="text-xs text-slate-500">Cấn trừ tự động</div>
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-semibold text-amber-700">
                             -{formatVND(fin.totalAutoDeducted)}
                           </div>
                         </div>
-                        <div className="bg-white px-3 py-2.5">
+                        <div className="rounded-xl px-3 py-2.5 bg-rose-50 border border-rose-200">
                           <div className="text-xs text-slate-500">Tiền tài xế</div>
-                          <div className="font-semibold text-slate-900">-{formatVND(fin.driverPay)}</div>
+                          <div className="font-semibold text-rose-600">-{formatVND(fin.driverPay)}</div>
                         </div>
-                        <div className="bg-white px-3 py-2.5">
+                        <div className="rounded-xl px-3 py-2.5 bg-rose-50 border border-rose-200">
                           <div className="text-xs text-slate-500">Khách sạn & nhập tay</div>
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-semibold text-rose-600">
                             -{formatVND(fin.hotelFee + fin.manualExpenseOnly)}
                           </div>
                         </div>
-                        <div className="bg-white px-3 py-2.5">
+                        <div className="rounded-xl px-3 py-2.5 bg-rose-50 border border-rose-200">
                           <div className="text-xs text-slate-500">Phạt & đậu xe</div>
                           <div className="font-semibold text-rose-600">
                             -{formatVND(fin.totalRiskExpense)}
                           </div>
                         </div>
-                        <div className="bg-slate-900 px-3 py-2.5 col-span-2 md:col-span-1">
-                          <div className="text-xs text-slate-400">
+                        <div className="rounded-xl px-3 py-2.5 bg-blue-600 col-span-2 md:col-span-1">
+                          <div className="text-xs text-blue-100">
                             {trip.status === 'COMPLETED' ? 'Thực còn vào TK' : 'Dự kiến còn lại'}
                           </div>
                           <div className="font-semibold text-white">
@@ -1789,7 +1873,7 @@ export function App() {
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`flex flex-col items-center justify-center gap-0.5 py-1 text-xs font-medium transition ${
-                activeTab === tab.id ? 'text-blue-600' : 'text-slate-500'
+                activeTab === tab.id ? tab.text : 'text-slate-500'
               }`}
             >
               <tab.icon className="w-6 h-6" />

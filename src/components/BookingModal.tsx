@@ -621,8 +621,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   {filteredVehicles.length === 0 && <option value="">Không có xe phù hợp</option>}
                   {filteredVehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      [{v.seatCategory}] {v.brand} {v.model} ({v.plateNumber}) — Định mức xăng:{' '}
-                      {formatVND(v.fuelCostPerKm)}/km
+                      [{v.seatCategory}] {v.brand} {v.model} ({v.plateNumber})
                     </option>
                   ))}
                 </select>

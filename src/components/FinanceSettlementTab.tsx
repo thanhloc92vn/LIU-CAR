@@ -2,20 +2,22 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  CalendarRange,
+  Car,
   Download,
   Edit3,
   FileWarning,
-  Filter,
   Navigation,
   ParkingCircle,
   PlusCircle,
   Receipt,
   RotateCcw,
+  Search,
   TrendingUp,
   User,
   Wallet,
 } from 'lucide-react';
-import { Driver, RouteType, SeatCategory, Trip, Vehicle } from '../types/fleet';
+import { Driver, SeatCategory, Trip, Vehicle } from '../types/fleet';
 import { calculateTripFinancials, formatVND } from '../utils/calculations';
 import { monthRangeLocal, todayLocal } from '../utils/date';
 
@@ -52,7 +54,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
   const [dateTo, setDateTo] = useState<string>('');
   const [monthPreset, setMonthPreset] = useState<string>('ALL');
   const [seatFilter, setSeatFilter] = useState<'ALL' | SeatCategory>('ALL');
-  const [routeFilter, setRouteFilter] = useState<'ALL' | RouteType>('ALL');
+  const [searchText, setSearchText] = useState<string>('');
 
   // Quick inline expense modal state
   const [quickExpenseTrip, setQuickExpenseTrip] = useState<Trip | null>(null);
@@ -79,20 +81,32 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
   };
 
   const filteredTrips = useMemo(() => {
+    // Bỏ dấu + chữ thường để gõ "vung tau" vẫn ra "Vũng Tàu"
+    const norm = (x: string | undefined) =>
+      (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+    const q = norm(searchText.trim());
+    const qDigits = q.replace(/\s/g, '');
     return trips.filter((t) => {
       // Chỉ chuyến đã được xác nhận hoàn thành mới ghi nhận doanh thu và chi phí
       if (t.status !== 'COMPLETED') return false;
       if (selectedDriverId !== 'ALL' && t.driverId !== selectedDriverId) return false;
       if (dateFrom && t.tripDate < dateFrom) return false;
       if (dateTo && t.tripDate > dateTo) return false;
-      if (routeFilter !== 'ALL' && t.routeType !== routeFilter) return false;
+      if (q) {
+        const drv = drivers.find((d) => d.id === t.driverId);
+        const hit =
+          [t.customerName, drv?.fullName, t.dropoffLocation].some((x) => norm(x).includes(q)) ||
+          (/^\d+$/.test(qDigits) &&
+            [t.customerPhone, drv?.phone].some((x) => (x || '').replace(/\D/g, '').includes(qDigits)));
+        if (!hit) return false;
+      }
       if (seatFilter !== 'ALL') {
         const veh = vehicles.find((v) => v.id === t.vehicleId);
         if (!veh || veh.seatCategory !== seatFilter) return false;
       }
       return true;
     });
-  }, [trips, selectedDriverId, dateFrom, dateTo, routeFilter, seatFilter, vehicles]);
+  }, [trips, selectedDriverId, dateFrom, dateTo, searchText, seatFilter, vehicles, drivers]);
 
   // Aggregate summary
   const summary = useMemo(() => {
@@ -186,7 +200,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
         fine,
         net,
       };
-    });
+    }).sort((a, b) => b.gross - a.gross);
   }, [drivers, filteredTrips]);
 
   const handleOpenQuickExpense = (trip: Trip) => {
@@ -273,136 +287,47 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* 1. Thanh Bộ Lọc Đa Chiều */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
-              <Filter className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
-              <span>Bộ lọc đối soát theo tài xế & ngày tháng</span>
-            </h2>
-            <p className="text-xs text-slate-500">
-              Chỉ tính các chuyến đã hoàn thành.{' '}
-              {trips.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED').length} chuyến
-              chưa hoàn thành chưa được ghi nhận.
-            </p>
-            {!isMobile && (
-              <p className="text-xs text-slate-500">
-                Tự động tổng hợp Doanh thu tổng, trừ Chi phí tự cấn trừ, Chi phí nhập tay, Chi phí phạt & đậu xe để cộng ra Số thực tế còn lại vào tài khoản
-              </p>
-            )}
+      {/* 1. Thanh Bộ Lọc */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 sm:p-4">
+        <div className={isMobile ? 'flex flex-col gap-2' : 'flex items-center gap-2'}>
+          {/* Ô tìm kiếm: tên/SĐT khách, tên/SĐT tài xế, điểm đến */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Tìm tên / SĐT khách, tài xế, điểm đến..."
+              className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none transition"
+            />
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDriverId('ALL');
-                setDateFrom('');
-                setDateTo('');
-                setMonthPreset('ALL');
-                setSeatFilter('ALL');
-                setRouteFilter('ALL');
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Đặt lại</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Xuất Excel</span>
-            </button>
-          </div>
-        </div>
-
-        <div
-          className={
-            isMobile
-              ? 'grid grid-cols-1 gap-2.5'
-              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3'
-          }
-        >
-          {/* Lọc theo tên tài xế */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Lọc theo Tên Tài Xế
-            </label>
-            <select
-              value={selectedDriverId}
-              onChange={(e) => setSelectedDriverId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900"
-            >
-              <option value="ALL">Tất cả tài xế ({drivers.length} người)</option>
-              {drivers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.fullName} ({d.code} • Bằng {d.licenseClass})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Chọn nhanh Kỳ / Tháng */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Chọn Nhanh Kỳ / Tháng
-            </label>
-            <select
-              value={monthPreset}
-              onChange={(e) => handleApplyMonthPreset(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900"
-            >
-              <option value="ALL">Tất cả thời gian</option>
-              <option value="TODAY">Hôm nay ({todayLocal().split('-').reverse().join('/')})</option>
-              <option value="THIS_MONTH">Tháng này ({monthRangeLocal(0).label})</option>
-              <option value="LAST_MONTH">Tháng trước ({monthRangeLocal(-1).label})</option>
-            </select>
-          </div>
-
-          {/* Từ ngày - Đến ngày */}
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
-                  setMonthPreset('CUSTOM');
-                }}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-medium"
-              />
+          <div className={isMobile ? 'grid grid-cols-2 gap-2' : 'flex items-center gap-2 shrink-0'}>
+            {/* Kỳ / tháng */}
+            <div className="relative">
+              <CalendarRange className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={monthPreset}
+                onChange={(e) => handleApplyMonthPreset(e.target.value)}
+                className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">Tất cả thời gian</option>
+                <option value="TODAY">Hôm nay</option>
+                <option value="THIS_MONTH">Tháng này ({monthRangeLocal(0).label})</option>
+                <option value="LAST_MONTH">Tháng trước ({monthRangeLocal(-1).label})</option>
+                {monthPreset === 'CUSTOM' && <option value="CUSTOM">Tùy chọn ngày</option>}
+              </select>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Đến ngày</label>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setMonthPreset('CUSTOM');
-                }}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-medium"
-              />
-            </div>
-          </div>
 
-          {/* Lọc theo Loại ghế & Tuyến đường */}
-          <div className={isMobile ? 'grid grid-cols-2 gap-2' : 'contents'}>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Loại Ghế
-              </label>
+            {/* Loại xe */}
+            <div className="relative">
+              <Car className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <select
                 value={seatFilter}
                 onChange={(e) => setSeatFilter(e.target.value as 'ALL' | SeatCategory)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-900"
+                className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
               >
-                <option value="ALL">Tất cả ghế</option>
+                <option value="ALL">Tất cả loại xe</option>
                 <option value="4 chỗ">Xe 4 chỗ</option>
                 <option value="5 chỗ">Xe 5 chỗ</option>
                 <option value="7 chỗ">Xe 7 chỗ</option>
@@ -411,20 +336,59 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tuyến Đường
-              </label>
-              <select
-                value={routeFilter}
-                onChange={(e) => setRouteFilter(e.target.value as 'ALL' | RouteType)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-900"
+            {/* Từ ngày → Đến ngày */}
+            <div
+              className={`flex items-center gap-1 h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 ${
+                isMobile ? 'col-span-2' : ''
+              }`}
+            >
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setMonthPreset('CUSTOM');
+                }}
+                className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-800 outline-none"
+              />
+              <span className="text-slate-400 text-xs">→</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setMonthPreset('CUSTOM');
+                }}
+                className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-800 outline-none"
+              />
+            </div>
+
+            <div className={`flex items-center gap-2 ${isMobile ? 'col-span-2' : ''}`}>
+              <button
+                type="button"
+                title="Đặt lại bộ lọc"
+                onClick={() => {
+                  setSelectedDriverId('ALL');
+                  setDateFrom('');
+                  setDateTo('');
+                  setMonthPreset('ALL');
+                  setSeatFilter('ALL');
+                  setSearchText('');
+                }}
+                className="h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
               >
-                <option value="ALL">Tất cả tuyến</option>
-                <option value="HIGHWAY">Cao tốc</option>
-                <option value="NATIONAL_ROAD">Quốc lộ</option>
-                <option value="MIXED">Kết hợp</option>
-              </select>
+                <RotateCcw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className={`h-10 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition ${
+                  isMobile ? 'flex-1' : ''
+                }`}
+              >
+                <Download className="w-4 h-4" />
+                <span>Xuất Excel</span>
+              </button>
             </div>
           </div>
         </div>
@@ -439,88 +403,53 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
         }
       >
         {/* Card 1: Tổng Doanh Thu */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-emerald-50 to-white border border-emerald-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
-              <span>Doanh thu</span>
-              <TrendingUp className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-emerald-700">Doanh thu</span>
+              <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0"><TrendingUp className="w-4 h-4" /></span>
             </div>
-            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
+            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-emerald-700">
               {formatVND(summary.grossRevenue)}
-            </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 space-y-0.5">
-            <div className="flex justify-between">
-              <span>Số chuyến:</span>
-              <strong className="text-slate-800">{summary.tripCount} chuyến</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>CK Công ty:</span>
-              <strong className="text-slate-700">{formatVND(summary.revenueInCompanyBank)}</strong>
             </div>
           </div>
         </div>
 
         {/* Card 2: Chi Phí Tự Cấn Trừ */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
-              <span>Cấn trừ tự động</span>
-              <Navigation className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-amber-700">Cấn trừ tự động</span>
+              <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center shrink-0"><Navigation className="w-4 h-4" /></span>
             </div>
-            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
+            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-amber-700">
               -{formatVND(summary.totalAutoDeducted)}
-            </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 space-y-0.5">
-            <div className="flex justify-between">
-              <span>Cao tốc:</span>
-              <strong className="text-slate-800">{formatVND(summary.autoHighwayToll)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Xăng + ĐH:</span>
-              <strong className="text-slate-800">
-                {formatVND(summary.autoFuelQuota + summary.autoDispatchFee)}
-              </strong>
             </div>
           </div>
         </div>
 
         {/* Card 3: Chi Phí Nhập Tay */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-violet-50 to-white border border-violet-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
-              <span>Chi phí nhập tay</span>
-              <Receipt className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-violet-700">Chi phí nhập tay</span>
+              <span className="w-7 h-7 rounded-lg bg-violet-100 text-violet-600 flex items-center justify-center shrink-0"><Receipt className="w-4 h-4" /></span>
             </div>
-            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
+            <div className="text-xl sm:text-2xl font-semibold tracking-tight text-violet-700">
               -{formatVND(summary.totalManualExpense)}
             </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-            Rửa xe, nước uống, phụ cấp ăn nghỉ, xăng lẻ...
           </div>
         </div>
 
         {/* Card 4: Chi Phí Phát Sinh Rủi Ro (Phạt & Đậu Xe) */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-rose-50 to-white border border-rose-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
-              <span>Phạt & đậu xe</span>
-              <AlertTriangle className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-rose-700">Phạt & đậu xe</span>
+              <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center shrink-0"><AlertTriangle className="w-4 h-4" /></span>
             </div>
             <div className="text-xl sm:text-2xl font-semibold tracking-tight text-rose-600">
               -{formatVND(summary.totalRiskExpense)}
-            </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-0.5">
-            <div className="flex justify-between">
-              <span>Đậu xe:</span>
-              <strong className="text-slate-900">{formatVND(summary.parkingFee)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Phạt GT:</span>
-              <strong className="text-rose-700">{formatVND(summary.trafficFineFee)}</strong>
             </div>
           </div>
         </div>
@@ -529,11 +458,11 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
         <div
           className={`${
             isMobile ? 'col-span-2' : ''
-          } bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between`}
+          } bg-gradient-to-br from-blue-600 to-indigo-800 text-white shadow-md rounded-2xl p-4 flex flex-col justify-between`}
         >
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-400">
+              <div className="text-xs font-medium text-blue-100">
                 Thực còn vào tài khoản
               </div>
               <div className="text-xl sm:text-2xl font-extrabold text-white mt-0.5">
@@ -544,18 +473,13 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
               <Wallet className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-white/15 text-xs text-slate-400">
-            Công thức: Doanh thu ({formatVND(summary.grossRevenue)}) − Tự cấn trừ (
-            {formatVND(summary.totalAutoDeducted)}) − Nhập tay ({formatVND(summary.totalManualExpense)})
-            − Phạt & Đậu xe ({formatVND(summary.totalRiskExpense)})
-          </div>
         </div>
       </div>
 
       {/* 3. Bảng Tổng Hợp Theo Từng Tài Xế */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3.5 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h3 className="text-sm font-bold text-blue-700 flex items-center gap-2">
             <User className="w-4 h-4 text-blue-600 shrink-0" />
             <span>Tổng hợp theo từng tài xế (chạm để lọc riêng)</span>
           </h3>
@@ -570,7 +494,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                   key={st.driver.id}
                   onClick={() => setSelectedDriverId(isSelected ? 'ALL' : st.driver.id)}
                   className={`p-3.5 space-y-2 cursor-pointer transition ${
-                    isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                    isSelected ? 'bg-blue-50/90' : st.gross > 0 ? 'bg-emerald-50 hover:bg-emerald-100/70' : 'bg-amber-50 hover:bg-amber-100/70'
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -619,7 +543,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                <tr className="bg-blue-600 text-xs font-bold text-white">
                   <th className="py-3 px-4">Tài xế & hồ sơ GPLX</th>
                   <th className="py-3 px-3 text-center">Số chuyến</th>
                   <th className="py-3 px-3 text-right">Doanh thu tổng (+)</th>
@@ -627,7 +551,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                   <th className="py-3 px-3 text-right">Chi phí nhập tay (-)</th>
                   <th className="py-3 px-3 text-right">Phí đậu xe (-)</th>
                   <th className="py-3 px-3 text-right">Phí phạt GT (-)</th>
-                  <th className="py-3 px-4 text-right bg-blue-50/60 text-blue-900">
+                  <th className="py-3 px-4 text-right bg-blue-700">
                     Thực Tế Còn Lại Vào TK (=)
                   </th>
                 </tr>
@@ -640,7 +564,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                       key={st.driver.id}
                       onClick={() => setSelectedDriverId(isSelected ? 'ALL' : st.driver.id)}
                       className={`cursor-pointer transition ${
-                        isSelected ? 'bg-blue-50/90 font-medium' : 'hover:bg-slate-50'
+                        isSelected ? 'bg-blue-50/90 font-medium' : st.gross > 0 ? 'bg-emerald-50 hover:bg-emerald-100/70' : 'bg-amber-50 hover:bg-amber-100/70'
                       }`}
                     >
                       <td className="py-3 px-4">
@@ -678,7 +602,7 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                       <td className="py-3 px-3 text-right font-bold text-rose-600">
                         -{formatVND(st.fine)}
                       </td>
-                      <td className="py-3 px-4 text-right font-extrabold text-sm text-blue-800 bg-blue-50/40">
+                      <td className="py-3 px-4 text-right font-extrabold text-sm text-blue-800">
                         {formatVND(st.net)}
                       </td>
                     </tr>
@@ -692,8 +616,8 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
 
       {/* 4. Sổ Cái Chi Tiết Từng Chuyến */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-900">
+        <div className="px-4 py-3.5 bg-emerald-600">
+          <h3 className="text-sm font-bold text-white">
             Chi Tiết Từng Chuyến & Các Khoản Cấn Trừ ({filteredTrips.length} chuyến)
           </h3>
         </div>
@@ -713,9 +637,6 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                 <div key={trip.id} className="p-3.5 sm:p-5 hover:bg-slate-50/70 transition space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-xs font-bold">
-                        #{trip.tripCode}
-                      </span>
                       <span className="text-xs font-semibold text-slate-600 flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5 text-blue-600" />
                         {trip.tripDate}
@@ -797,21 +718,27 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                   <div
                     className={
                       isMobile
-                        ? 'grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200'
-                        : 'grid grid-cols-7 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200'
+                        ? 'grid grid-cols-2 gap-2 text-xs'
+                        : 'grid grid-cols-8 gap-2 text-xs'
                     }
                   >
-                    <div>
+                    <div className="rounded-lg p-2 bg-emerald-50 border border-emerald-200">
                       <div className="text-xs text-slate-500">Doanh thu chuyến (+)</div>
                       <div className="font-bold text-emerald-700">{formatVND(b.grossRevenue)}</div>
                     </div>
-                    <div>
-                      <div className="text-xs text-slate-500">Cao tốc + phí điều hành (-)</div>
+                    <div className="rounded-lg p-2 bg-amber-50 border border-amber-200">
+                      <div className="text-xs text-slate-500">Cao tốc (-)</div>
                       <div className="font-semibold text-amber-700">
-                        -{formatVND(b.totalAutoDeducted - (Number(trip.autoFuelQuota) || 0))}
+                        -{formatVND(Number(trip.autoHighwayToll) || 0)}
                       </div>
                     </div>
-                    <div>
+                    <div className="rounded-lg p-2 bg-amber-50 border border-amber-200">
+                      <div className="text-xs text-slate-500">Phí điều hành (-)</div>
+                      <div className="font-semibold text-amber-700">
+                        -{formatVND(Number(trip.autoDispatchFee) || 0)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg p-2 bg-amber-50 border border-amber-200">
                       <div className="text-xs text-slate-500">
                         {veh?.fuelType === 'ELECTRIC' ? 'Tiền điện (-)' : 'Tiền xăng/dầu (-)'}
                       </div>
@@ -819,23 +746,23 @@ export const FinanceSettlementTab: React.FC<FinanceSettlementTabProps> = ({
                         -{formatVND(Number(trip.autoFuelQuota) || 0)}
                       </div>
                     </div>
-                    <div>
+                    <div className="rounded-lg p-2 bg-rose-50 border border-rose-200">
                       <div className="text-xs text-slate-500">Chi phí tài xế (-)</div>
                       <div className="font-semibold text-rose-600">-{formatVND(b.driverPay)}</div>
                     </div>
-                    <div>
+                    <div className="rounded-lg p-2 bg-rose-50 border border-rose-200">
                       <div className="text-xs text-slate-500">Chi phí khách sạn (-)</div>
                       <div className="font-semibold text-rose-600">-{formatVND(b.hotelFee)}</div>
                     </div>
-                    <div>
+                    <div className="rounded-lg p-2 bg-rose-50 border border-rose-200">
                       <div className="text-xs text-slate-500">Chi phí khác (-)</div>
                       <div className="font-semibold text-rose-600">
                         -{formatVND(b.manualExpenseOnly + b.totalRiskExpense)}
                       </div>
                     </div>
-                    <div className={isMobile ? 'border-t border-slate-200 pt-1.5 col-span-2 flex items-center justify-between' : 'border-l border-slate-200 pl-3'}>
-                      <div className="text-xs font-bold text-blue-700">Thực tế còn vào TK (=)</div>
-                      <div className="font-extrabold text-blue-900 text-sm">
+                    <div className={isMobile ? 'rounded-lg p-2 bg-blue-600 col-span-2 flex items-center justify-between' : 'rounded-lg p-2 bg-blue-600'}>
+                      <div className="text-xs font-bold text-blue-100">Thực tế còn vào TK (=)</div>
+                      <div className="font-extrabold text-white text-sm">
                         {formatVND(b.netRemainingToAccount)}
                       </div>
                     </div>

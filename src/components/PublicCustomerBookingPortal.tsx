@@ -445,8 +445,8 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                 onClick={() => setServiceType('WITH_DRIVER')}
                 className={`px-5 h-9 rounded-full text-sm font-medium transition ${
                   serviceType === 'WITH_DRIVER'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-blue-600 hover:bg-blue-50'
                 }`}
               >
                 Có tài xế
@@ -456,8 +456,8 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                 onClick={() => setServiceType('SELF_DRIVE')}
                 className={`px-5 h-9 rounded-full text-sm font-medium transition ${
                   serviceType === 'SELF_DRIVE'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-green-600 text-white shadow-sm'
+                    : 'text-green-600 hover:bg-green-50'
                 }`}
               >
                 Tự lái theo ngày
@@ -466,7 +466,7 @@ export const PublicCustomerBookingPortal: React.FC = () => {
                 type="button"
                 onClick={() => setServiceType('TRUCK')}
                 className={`px-5 h-9 rounded-full text-sm font-medium transition inline-flex items-center gap-1.5 ${
-                  isTruckMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  isTruckMode ? 'bg-orange-500 text-white shadow-sm' : 'text-orange-500 hover:bg-orange-50'
                 }`}
               >
                 <Truck className="w-4 h-4" /> Xe tải giao hàng
