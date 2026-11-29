@@ -28,6 +28,17 @@ export async function staffCaller(req, roles) {
   return me?.active && roles.includes(me.role) ? me : null;
 }
 
+// Người dùng Supabase đang đăng nhập (theo token trong header Authorization), hoặc null
+export async function signedInUser(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const res = await fetch(`${supabaseUrl()}/auth/v1/user`, {
+    headers: { apikey: process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_KEY, Authorization: `Bearer ${token}` },
+  });
+  const user = res.ok ? await res.json() : null;
+  return user?.id ? user : null;
+}
+
 export async function loadState() {
   const res = await fetch(`${supabaseUrl()}/rest/v1/fleet_state?id=eq.MAIN_STATE&select=payload`, {
     headers: headers(),

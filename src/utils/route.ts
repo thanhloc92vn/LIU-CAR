@@ -1,6 +1,8 @@
-// Trang đăng ký / tài khoản chủ hàng và chủ xe: /dang-ky
+// Trang đăng ký / tài khoản chủ hàng và chủ xe: /dang-ky hoặc /tai-khoan (cùng một trang)
 export function isMarketplaceUrl(): boolean {
-  return typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/dang-ky');
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  return path.startsWith('/dang-ky') || path.startsWith('/tai-khoan');
 }
 
 // Đường dẫn trang quản trị: /admin, /quan-tri, /login (hoặc #admin, #quan-tri)
