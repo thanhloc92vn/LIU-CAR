@@ -4,6 +4,8 @@
 //   POST { action: 'unlink' }              -> tắt thông báo
 //   POST { action: 'offer', orderId }      -> báo chủ hàng: có xe vừa nhận / báo giá đơn (người gọi là chủ xe đó)
 //   POST { action: 'selected', offerId }   -> báo chủ xe: chủ hàng đã chọn xe của bạn (người gọi là chủ hàng đơn đó)
+//   POST { action: 'trip', orderId, event } -> báo bên kia khi chủ xe xác nhận / từ chối, lấy hàng, hoàn thành, hủy
+//        (event: confirmed | declined | picked_up | completed | cancelled; kiểm tra trạng thái thật của đơn)
 // Người gọi gửi token đăng nhập; máy chủ tự kiểm tra quyền trên dữ liệu, không tin nội dung gửi lên.
 // Biến môi trường: SUPABASE_SERVICE_KEY, TELEGRAM_BOT_TOKEN, SITE_URL (không bắt buộc).
 import { randomBytes } from 'node:crypto';
@@ -104,13 +106,62 @@ export default async function handler(req, res) {
       const carrier = await first(`profiles?user_id=eq.${offer.carrier_id}&select=telegram_chat_id`);
       if (!carrier?.telegram_chat_id) return res.status(200).json({ ok: true, skipped: 'not_linked' });
       const text = [
-        `Chủ hàng đã chọn xe của bạn cho đơn ${order.code}`,
+        `Chủ hàng đã chọn xe của bạn cho đơn ${order.code}. Vào trang để XÁC NHẬN chạy chuyến.`,
         `Tuyến: ${order.pickup_area} → ${order.dropoff_area}`,
         `Lấy hàng: ${vnTime(order.pickup_at)}`,
         `Giá: ${money(offer.price)}`,
         `Xem chi tiết: ${ACCOUNT_URL}`,
       ].join('\n');
       await sendMessage(botToken, carrier.telegram_chat_id, text);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (b.action === 'trip') {
+      const orderId = String(b.orderId || '');
+      const ev = String(b.event || '');
+      if (!/^[0-9a-f-]{36}$/i.test(orderId)) return res.status(400).json({ error: 'bad_id' });
+      const o = await first(
+        `freight_orders?id=eq.${orderId}&select=code,status,shipper_id,carrier_id,pickup_area,dropoff_area,pickup_at,price,agreed_price,cancelled_by,cancel_reason`
+      );
+      if (!o) return res.status(404).json({ error: 'not_found' });
+      const isShipper = o.shipper_id === user.id;
+      const isCarrier = o.carrier_id === user.id;
+      // Chỉ gửi khi trạng thái thật của đơn khớp sự kiện và người gọi đúng là bên vừa thao tác
+      let to = null;
+      let text = '';
+      const head = `${o.code} · ${o.pickup_area} → ${o.dropoff_area}`;
+      if (ev === 'confirmed' && isCarrier && o.status === 'CONFIRMED') {
+        to = o.shipper_id;
+        text = `Chủ xe đã XÁC NHẬN chuyến ${head}\nGiá: ${money(o.agreed_price ?? o.price)}\nSố điện thoại chủ xe đã hiện trong trang: ${ACCOUNT_URL}`;
+      } else if (ev === 'declined' && o.status === 'OPEN') {
+        const mine = await first(`order_offers?order_id=eq.${orderId}&carrier_id=eq.${user.id}&status=eq.WITHDRAWN&select=id`);
+        if (mine) {
+          to = o.shipper_id;
+          text = `Chủ xe đã từ chối chuyến ${head}\nĐơn đã mở lại, bạn chọn xe khác tại: ${ACCOUNT_URL}`;
+        }
+      } else if (ev === 'picked_up' && isCarrier && o.status === 'IN_PROGRESS') {
+        to = o.shipper_id;
+        text = `Chủ xe đã LẤY HÀNG, đang chở: ${head}`;
+      } else if (ev === 'completed' && (isCarrier || isShipper) && o.status === 'COMPLETED') {
+        to = isCarrier ? o.shipper_id : o.carrier_id;
+        text = `Chuyến ${head} đã HOÀN THÀNH (${isCarrier ? 'chủ xe báo đã giao xong' : 'chủ hàng báo đã nhận hàng'}).`;
+      } else if (
+        ev === 'cancelled' &&
+        o.status === 'CANCELLED' &&
+        ((isShipper && o.cancelled_by === 'SHIPPER') || (isCarrier && o.cancelled_by === 'CARRIER'))
+      ) {
+        to = isShipper ? o.carrier_id : o.shipper_id;
+        text = `Chuyến ${head} đã bị HỦY bởi ${isShipper ? 'chủ hàng' : 'chủ xe'}.\nLý do: ${o.cancel_reason}`;
+      }
+      if (!text) return res.status(409).json({ error: 'state_mismatch' });
+
+      const target = to && (await first(`profiles?user_id=eq.${to}&select=telegram_chat_id`));
+      if (target?.telegram_chat_id) await sendMessage(botToken, target.telegram_chat_id, text);
+      // Nhóm điều hành theo dõi các chuyến đã chốt / bị hủy
+      const dispatch = process.env.TELEGRAM_DISPATCH_CHAT_ID;
+      if (dispatch && (ev === 'confirmed' || ev === 'cancelled')) {
+        await sendMessage(botToken, dispatch, `[SÀN VẬN CHUYỂN] ${text.split('\n').slice(0, 2).join('\n')}`);
+      }
       return res.status(200).json({ ok: true });
     }
 

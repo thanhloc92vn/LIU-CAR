@@ -28,12 +28,13 @@ export const CARGO_CATEGORIES: { key: CargoCategory; emoji: string; label: strin
   { key: 'OTHER', emoji: '✏️', label: 'Khác', hint: 'Ghi rõ ở phần mô tả' },
 ];
 
-export type OrderStatus = 'OPEN' | 'ACCEPTED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+export type OrderStatus = 'OPEN' | 'ACCEPTED' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
 export const ORDER_STATUS: Record<OrderStatus, { label: string; cls: string }> = {
   OPEN: { label: 'Đang chờ xe', cls: 'bg-amber-100 text-amber-800' },
-  ACCEPTED: { label: 'Đã có xe nhận', cls: 'bg-blue-100 text-blue-800' },
+  ACCEPTED: { label: 'Chờ chủ xe xác nhận', cls: 'bg-blue-100 text-blue-800' },
   CONFIRMED: { label: 'Đã chốt', cls: 'bg-indigo-100 text-indigo-800' },
+  IN_PROGRESS: { label: 'Đang chở hàng', cls: 'bg-sky-100 text-sky-800' },
   COMPLETED: { label: 'Hoàn thành', cls: 'bg-emerald-100 text-emerald-800' },
   CANCELLED: { label: 'Đã hủy', cls: 'bg-slate-200 text-slate-600' },
 };
@@ -59,6 +60,9 @@ export interface FreightOrder {
   notes: string;
   status: OrderStatus;
   created_at: string;
+  agreed_price: number | null;
+  cancelled_by: 'SHIPPER' | 'CARRIER' | null;
+  cancel_reason: string;
   order_offers?: { status: string }[];
 }
 
@@ -172,7 +176,59 @@ export interface MyOffer {
   pickup_at: string;
   order_price: number;
   order_status: OrderStatus;
+  agreed_price: number | null;
+  cancelled_by: 'SHIPPER' | 'CARRIER' | null;
+  cancel_reason: string;
 }
+
+// ---- Bước 3: chốt chuyến, liên hệ, tiến độ (supabase/freight_trip.sql) ----
+
+export type TripEvent = 'confirmed' | 'declined' | 'picked_up' | 'completed' | 'cancelled';
+
+// Liên hệ bên kia, chỉ có khi đã chốt. Chủ xe nhận địa chỉ đầy đủ; chủ hàng nhận thông tin xe.
+export interface TripContact {
+  role: 'CARRIER' | 'SHIPPER';
+  name: string;
+  phone: string;
+  company: string;
+  pickup_address?: string;
+  dropoff_address?: string;
+  pickup_lat?: number | null;
+  pickup_lng?: number | null;
+  vehicle_info?: string;
+  vehicle_year?: number | null;
+  vehicle_color?: string;
+}
+
+const tripNotify = (orderId: string, event: TripEvent) => notifyTelegram({ action: 'trip', orderId, event });
+
+export async function carrierRespond(orderId: string, accept: boolean) {
+  const r = await rpc('carrier_respond', { p_order_id: orderId, p_accept: accept });
+  if (r.ok) tripNotify(orderId, accept ? 'confirmed' : 'declined');
+  return r;
+}
+
+export async function tripProgress(orderId: string, status: 'IN_PROGRESS' | 'COMPLETED') {
+  const r = await rpc('trip_progress', { p_order_id: orderId, p_status: status });
+  if (r.ok) tripNotify(orderId, status === 'IN_PROGRESS' ? 'picked_up' : 'completed');
+  return r;
+}
+
+export async function cancelTrip(orderId: string, reason: string) {
+  const r = await rpc('cancel_trip', { p_order_id: orderId, p_reason: reason });
+  if (r.ok) tripNotify(orderId, 'cancelled');
+  return r;
+}
+
+export async function getTripContact(orderId: string): Promise<{ ok: boolean; data?: TripContact; error?: string }> {
+  return rpc<TripContact>('get_trip_contact', { p_order_id: orderId });
+}
+
+// Mở Google Maps chỉ đường tới một địa chỉ (ưu tiên toạ độ nếu có)
+export const directionsUrl = (address: string, lat?: number | null, lng?: number | null) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+    typeof lat === 'number' && typeof lng === 'number' ? `${lat},${lng}` : address
+  )}`;
 
 // Xe muốn nhận đơn, phần chủ hàng được thấy trước khi chốt (chưa có SĐT)
 export interface OrderOffer {

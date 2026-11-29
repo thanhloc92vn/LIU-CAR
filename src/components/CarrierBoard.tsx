@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { TRUCK_CLASSES } from '../types/fleet';
+import { TripPanel } from './TripPanel';
 import { formatVND } from '../utils/calculations';
 import {
   CARGO_CATEGORIES,
@@ -275,7 +276,7 @@ const MyOffersList: React.FC<{ mine: MyOffer[] | null; onChanged: () => void }> 
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-extrabold text-sm text-slate-900">{m.code}</span>
               <span className={`px-2 py-0.5 rounded-full font-bold ${st.cls}`}>{st.label}</span>
-              <span className="ml-auto font-extrabold text-slate-900">{formatVND(m.offer_price)}</span>
+              <span className="ml-auto font-extrabold text-slate-900">{formatVND(m.agreed_price ?? m.offer_price)}</span>
             </div>
             <div>
               {cat?.emoji} {cat?.label} · {m.cargo_description}
@@ -284,10 +285,8 @@ const MyOffersList: React.FC<{ mine: MyOffer[] | null; onChanged: () => void }> 
               {m.pickup_area} → {m.dropoff_area}
               {m.distance_km ? ` (~${Math.round(m.distance_km)} km)` : ''} · Lấy: {when(m.pickup_at)}
             </div>
-            {m.offer_status === 'SELECTED' && (
-              <div className="font-bold text-emerald-700">
-                Chủ hàng đã chọn xe của bạn. Bước xác nhận và mở số điện thoại hai bên sẽ có ở bước tiếp theo.
-              </div>
+            {m.offer_status === 'SELECTED' && m.order_status !== 'CANCELLED' && (
+              <TripPanel orderId={m.order_id} status={m.order_status} role="CARRIER" onChanged={onChanged} />
             )}
             {m.offer_status === 'PENDING' && m.order_status === 'OPEN' && (
               <div className="text-right">
@@ -296,7 +295,13 @@ const MyOffersList: React.FC<{ mine: MyOffer[] | null; onChanged: () => void }> 
                 </button>
               </div>
             )}
-            {m.order_status === 'CANCELLED' && <div className="text-slate-400">Chủ hàng đã hủy đơn ({ORDER_STATUS.CANCELLED.label}).</div>}
+            {m.order_status === 'CANCELLED' && (
+              <div className="text-slate-500">
+                {ORDER_STATUS.CANCELLED.label}
+                {m.cancelled_by ? ` bởi ${m.cancelled_by === 'CARRIER' ? 'bạn' : 'chủ hàng'}` : ''}
+                {m.cancel_reason ? `: ${m.cancel_reason}` : ''}
+              </div>
+            )}
           </div>
         );
       })}

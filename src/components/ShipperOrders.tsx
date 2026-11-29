@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Plus } from 'lucide-react';
 import { FreightOrderForm } from './FreightOrderForm';
 import { useConfirm } from './ConfirmDialog';
+import { TripPanel } from './TripPanel';
 import { formatVND } from '../utils/calculations';
 import {
   cancelOrder,
@@ -86,9 +87,7 @@ const OrderOffersPanel: React.FC<{ order: FreightOrder; pendingCount: number; on
                 </div>
               )}
               {accepted ? (
-                <div className="font-bold text-emerald-700">
-                  Bạn đã chọn xe này. Bước xác nhận và mở số điện thoại hai bên sẽ có ở bước tiếp theo.
-                </div>
+                <div className="font-bold text-emerald-700">Bạn đã chọn xe này.</div>
               ) : (
                 <button type="button" disabled={busy} onClick={() => choose(x)} className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
                   Chọn xe này
@@ -173,7 +172,7 @@ export const ShipperOrders: React.FC<{ userId: string }> = ({ userId }) => {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-extrabold text-sm text-slate-900">{o.code}</span>
                 <span className={`px-2 py-0.5 rounded-full font-bold ${st.cls}`}>{st.label}</span>
-                <span className="ml-auto font-extrabold text-slate-900">{formatVND(o.price)}</span>
+                <span className="ml-auto font-extrabold text-slate-900">{formatVND(o.agreed_price ?? o.price)}</span>
               </div>
               <div>
                 {cat?.emoji} {cat?.label} · {o.cargo_description}
@@ -190,7 +189,15 @@ export const ShipperOrders: React.FC<{ userId: string }> = ({ userId }) => {
                   onChanged={refresh}
                 />
               )}
-              {(o.status === 'OPEN' || o.status === 'ACCEPTED') && (
+              {o.status !== 'OPEN' && o.status !== 'CANCELLED' && (
+                <TripPanel orderId={o.id} status={o.status} role="SHIPPER" onChanged={refresh} />
+              )}
+              {o.status === 'CANCELLED' && o.cancel_reason && (
+                <div className="text-slate-500">
+                  Hủy bởi {o.cancelled_by === 'CARRIER' ? 'chủ xe' : 'bạn'}: {o.cancel_reason}
+                </div>
+              )}
+              {o.status === 'OPEN' && (
                 <div className="pt-1 text-right">
                   <button
                     type="button"
