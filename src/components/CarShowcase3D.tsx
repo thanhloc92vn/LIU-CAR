@@ -46,6 +46,7 @@ const CarShowcase3D: React.FC = () => {
   const [index, setIndex] = useState(0); // không giới hạn, xe = index mod N (vòng lặp)
   const [xray, setXray] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false); // chỉ dựng WebGL sau khi trang đã tải xong
   const indexRef = useRef(0);
   const xrayRef = useRef(false);
   const loadRef = useRef<(i: number) => void>(() => {});
@@ -67,10 +68,30 @@ const CarShowcase3D: React.FC = () => {
     xrayRef.current = xray;
   }, [xray]);
 
+  // Đợi trang tải xong và trình duyệt rảnh rồi mới dựng 3D, để không chặn phần còn lại của trang
   useEffect(() => {
+    let id = 0;
+    const start = () => {
+      id = window.requestIdleCallback
+        ? window.requestIdleCallback(() => setReady(true), { timeout: 2000 })
+        : window.setTimeout(() => setReady(true), 200);
+    };
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start, { once: true });
+    return () => {
+      window.removeEventListener('load', start);
+      if (window.cancelIdleCallback) window.cancelIdleCallback(id);
+      window.clearTimeout(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
     const mount = mountRef.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Điện thoại: tắt khử răng cưa, giảm độ phân giải để mỗi khung hình nhẹ hơn
+    const lite = window.matchMedia('(pointer: coarse)').matches;
+    const renderer = new THREE.WebGLRenderer({ antialias: !lite, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, lite ? 1.5 : 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -95,6 +116,7 @@ const CarShowcase3D: React.FC = () => {
     const loader = new GLTFLoader().setDRACOLoader(draco);
     const cars = new Map<number, LoadedCar>();
     const pending = new Set<number>();
+    let dirty = true; // cần vẽ lại dù cảnh đang đứng yên (vừa tải xe, đổi kích thước)
 
     // Tải xe đang xem trước; xong mới tải hai xe hai bên để xe chính hiện nhanh nhất
     const loadNeighbors = (i: number) => {
@@ -146,6 +168,7 @@ const CarShowcase3D: React.FC = () => {
           root.visible = false;
           scene.add(root);
           cars.set(i, { root, bodyMats, seats, shadow });
+          dirty = true;
           if (i === mod(indexRef.current, N)) {
             setLoading(false);
             loadNeighbors(i);
@@ -202,6 +225,7 @@ const CarShowcase3D: React.FC = () => {
       camera.updateProjectionMatrix();
       // đủ rộng để xe dài ~5 m nằm gọn ở giữa trên cả điện thoại dọc
       fitDist = Math.max(8, 12 / camera.aspect);
+      dirty = true;
     };
     const ro = new ResizeObserver(resize);
     ro.observe(mount);
@@ -214,11 +238,21 @@ const CarShowcase3D: React.FC = () => {
     let prevIndex = indexRef.current;
     let raf = 0;
     let prev = performance.now();
+    // Máy yếu (vài khung hình đầu > 100 ms): tắt tự xoay, chỉ vẽ lại khi có chuyển động
+    let slow = false;
+    let samples = 0;
+    let slowFrames = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = Math.min((now - prev) / 1000, 0.05);
+      const frameMs = now - prev;
+      const dt = Math.min(frameMs / 1000, 0.05);
       prev = now;
       if (!visible) return;
+      if (samples < 3 && cars.size > 0) {
+        samples++;
+        if (frameMs > 100) slowFrames++;
+        if (samples === 3) slow = slowFrames >= 2;
+      }
 
       if (indexRef.current !== prevIndex) {
         prevIndex = indexRef.current;
@@ -230,7 +264,7 @@ const CarShowcase3D: React.FC = () => {
         userYaw += yawVel;
         yawVel *= 0.92;
         // tự xoay chậm khi khách không chạm vào
-        if (now - lastInteract > 2500 && !xrayRef.current) userYaw += dt * 0.25;
+        if (!slow && now - lastInteract > 2500 && !xrayRef.current) userYaw += dt * 0.25;
       }
 
       const xr = xrayRef.current;
@@ -264,6 +298,13 @@ const CarShowcase3D: React.FC = () => {
       const want = xr
         ? new THREE.Vector3(0, fitDist * 1.05, fitDist * 0.6)
         : new THREE.Vector3(0, fitDist * 0.26, fitDist);
+      const settled =
+        !drag &&
+        Math.abs(yawVel) < 1e-4 &&
+        Math.abs(indexRef.current - pos) < 1e-3 &&
+        camPos.distanceTo(want) < 1e-3;
+      if (slow && settled && !dirty) return;
+      dirty = false;
       camPos.lerp(want, Math.min(1, dt * 3));
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
@@ -292,7 +333,7 @@ const CarShowcase3D: React.FC = () => {
       mount.removeChild(renderer.domElement);
       loadRef.current = () => {};
     };
-  }, []);
+  }, [ready]);
 
   return (
     <div className="relative w-full h-[440px] sm:h-[560px] select-none">

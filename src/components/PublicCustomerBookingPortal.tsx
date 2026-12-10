@@ -4,6 +4,7 @@ import { todayLocal } from '../utils/date';
 import { RentalContract } from './RentalContract';
 import { HUMAN_CHECK_ENABLED, HumanCheck } from './HumanCheck';
 import { resolveSiteContent } from '../data/siteContent';
+import { SHOWCASE_CARS } from '../data/showcaseCars';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Calendar,
@@ -471,7 +472,17 @@ export const PublicCustomerBookingPortal: React.FC = () => {
 
       {/* Hero */}
       <section className="bg-gradient-to-b from-white to-slate-50 pb-8 sm:pb-12">
-        <Suspense fallback={<div className="h-[440px] sm:h-[560px]" />}>
+        <Suspense
+          fallback={
+            // Hiện sẵn tên xe đầu tiên (giống khung 3D) để chữ chính không phải chờ tải three.js
+            <div className="relative h-[440px] sm:h-[560px]">
+              <div className="absolute inset-x-0 top-4 sm:top-6 text-center">
+                <div className="text-xs sm:text-sm font-medium text-slate-500">{SHOWCASE_CARS[0].brand}</div>
+                <h2 className="text-3xl sm:text-5xl font-semibold tracking-tight text-slate-900">{SHOWCASE_CARS[0].name}</h2>
+              </div>
+            </div>
+          }
+        >
           <CarShowcase3D />
         </Suspense>
         <div className="max-w-3xl mx-auto text-center px-4">
