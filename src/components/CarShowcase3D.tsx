@@ -230,6 +230,8 @@ const CarShowcase3D: React.FC = () => {
     const ro = new ResizeObserver(resize);
     ro.observe(mount);
     resize();
+    // Đặt camera đúng chỗ ngay từ đầu, không bay vào (máy yếu sẽ phải vẽ hàng chục khung hình)
+    camPos.set(0, fitDist * 0.26, fitDist);
 
     let visible = true;
     const io = new IntersectionObserver(([en]) => (visible = en.isIntersecting));
@@ -301,8 +303,8 @@ const CarShowcase3D: React.FC = () => {
       const settled =
         !drag &&
         Math.abs(yawVel) < 1e-4 &&
-        Math.abs(indexRef.current - pos) < 1e-3 &&
-        camPos.distanceTo(want) < 1e-3;
+        Math.abs(indexRef.current - pos) < 0.01 &&
+        camPos.distanceTo(want) < 0.01;
       if (slow && settled && !dirty) return;
       dirty = false;
       camPos.lerp(want, Math.min(1, dt * 3));
